@@ -1,7 +1,8 @@
-// Jogador local (a pé / no carro), avatares, câmera e interações.
-const me = { x: SPAWN.x, y: 0, z: SPAWN.z, vy: 0, yaw: Math.PI / 2, pitch: 0, car: null, seat: null, tp: false, ly: 0, lp: 0, moving: false };
-const K = {}, MB = {};
-let cam, ray = new T.Raycaster(), target = null, holdT = 0, holdKey = null, hiMesh = null, bestLap = null, lapT = null, lapCP = 0, distAcc = 0, myName = '', myColor = 0;
+// Jogador local (a pé / no carro), avatares, câmera, inventário e interações.
+const me = { x: 0, y: 0, z: 0, vy: 0, yaw: 0, pitch: 0, car: null, seat: null, tp: false, ly: 0, lp: 0, moving: false, sel: 0 };
+const K = {};
+let cam, ray = new T.Raycaster(), target = null, hiMesh = null, bestLap = null, lapT = null, lapCP = 0, distAcc = 0, myName = '', myColor = 0;
+let HOLD = null, LIDDRAG = null;
 
 // ---------- avatares ----------
 function buildAvatar(color, name) {
@@ -13,24 +14,26 @@ function buildAvatar(color, name) {
     const sp = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), depthTest: false })); sp.scale.set(1.2, .22, 1); sp.position.y = 2.1; g.add(sp); }
   g.userData = { L, A, hd, ph: 0 }; return g;
 }
+// a frente do boneco é -z: pernas e braços giram para +x (para a frente) ao sentar
 function animAvatar(av, moving, dt, seated) {
   const u = av.userData; u.ph += moving ? dt * 9 : 0; const s = moving ? Math.sin(u.ph) * .6 : 0;
-  u.L[0].rotation.x = seated ? -1.4 : s; u.L[1].rotation.x = seated ? -1.4 : -s; u.A[0].rotation.x = seated ? -.9 : -s; u.A[1].rotation.x = seated ? -.9 : s;
+  u.L[0].rotation.x = seated ? 1.45 : s; u.L[1].rotation.x = seated ? 1.45 : -s; u.A[0].rotation.x = seated ? .95 : -s; u.A[1].rotation.x = seated ? .95 : s;
 }
 function addPlayer(p) {
-  const pl = { ...p, held: null, av: buildAvatar(p.color, p.id === ME ? null : p.name) }; PLAYERS.set(p.id, pl); S.add(pl.av);
+  const pl = { ...p, inv: Array(INV_N).fill(null), big: null, sel: p.sel || 0, av: buildAvatar(p.color, p.id === ME ? null : p.name) }; PLAYERS.set(p.id, pl); S.add(pl.av);
   pl.av.position.set(p.x, p.y || 0, p.z); if (p.car) { const c = CARS.get(p.car); if (c) c[p.seat === 'D' ? 'driver' : 'pass'] = p.id; }
   return pl;
 }
 function removePlayer(id) { const p = PLAYERS.get(id); if (!p) return; S.remove(p.av); PLAYERS.delete(id); leaveSeats(id); }
-// peça na mão
+// item ativo na mão
 function holdMesh(p, pid) {
   const F = MODELS[p.model] ? frame(MODELS[p.model]) : DEF_F(), m = buildPart(p, F, null), g = new T.Group(); g.add(m);
-  const bb = new T.Box3().setFromObject(m), sz = bb.getSize(new T.Vector3()), k = Math.min(1, .55 / Math.max(sz.x, sz.y, sz.z)), c = bb.getCenter(new T.Vector3());
+  const bb = new T.Box3().setFromObject(m), sz = bb.getSize(new T.Vector3()), k = Math.min(.7, .5 / Math.max(sz.x, sz.y, sz.z)), c = bb.getCenter(new T.Vector3());
   m.position.sub(c); g.scale.setScalar(pid === ME ? k : Math.min(1, k * 1.6)); g.userData.mats = m.userData.mats; p.mesh = g;
   if (pid === ME) { g.position.set(.32, -.3, -.7); cam.add(g); }
   else { const pl = PLAYERS.get(pid); if (pl) { g.position.set(0, 1.1, -.45); pl.av.add(g); } }
 }
+function selectSlot(i) { if (LIDDRAG) return; me.sel = i; const pl = plOf(ME); if (pl) { pl.sel = i; refreshHand(ME); } sfx('click', .2); }
 
 // ---------- assentos ----------
 function onMySeat(carId, seat) {
@@ -49,7 +52,7 @@ function walk(dt) {
   me.x += vx * dt; me.z += vz * dt; me.moving = !!(f || r);
   if (K.Space && me.y <= 0) { me.vy = 4.6; K.Space = 0; } me.vy -= 13 * dt; me.y = Math.max(0, me.y + me.vy * dt); if (me.y === 0) me.vy = Math.max(0, me.vy);
   const R = .32;
-  for (const c of COLS) { if (Math.abs(c.x - me.x) > c.hw + 1 || Math.abs(c.z - me.z) > c.hl + 1) continue; const px = cl(me.x, c.x - c.hw, c.x + c.hw), pz = cl(me.z, c.z - c.hl, c.z + c.hl), dx = me.x - px, dz = me.z - pz, d = Math.hypot(dx, dz); if (d < R && d > 1e-5) { me.x = px + dx / d * R; me.z = pz + dz / d * R; } }
+  for (const arr of colsNear(me.z)) for (const c of arr) { if (Math.abs(c.x - me.x) > c.hw + 1 || Math.abs(c.z - me.z) > c.hl + 1) continue; const px = cl(me.x, c.x - c.hw, c.x + c.hw), pz = cl(me.z, c.z - c.hl, c.z + c.hl), dx = me.x - px, dz = me.z - pz, d = Math.hypot(dx, dz); if (d < R && d > 1e-5) { me.x = px + dx / d * R; me.z = pz + dz / d * R; } }
   for (const c of CARS.values()) {
     const m = MODELS[c.model]; if (Math.abs(c.x - me.x) > m.L || Math.abs(c.z - me.z) > m.L) continue;
     if (me.y > m.rh + m.H + m.ch) continue;
@@ -57,61 +60,58 @@ function walk(dt) {
     const lr = dx * rx + dz * rz, lf = dx * fx + dz * fz, hw = m.W / 2 + R, hl = m.L / 2 + R;
     if (Math.abs(lr) < hw && Math.abs(lf) < hl) { const ox = hw - Math.abs(lr), oz = hl - Math.abs(lf); if (ox < oz) { const s = Math.sign(lr) || 1; me.x += rx * ox * s; me.z += rz * ox * s; } else { const s = Math.sign(lf) || 1; me.x += fx * oz * s; me.z += fz * oz * s; } }
   }
-  for (const o of TRAF) { // atropelamento: empurra para o lado
+  for (const o of TRAF) {
     const dx = me.x - o.x, dz = me.z - o.z, hw = o.hw + R, hl = o.hl + R;
     if (Math.abs(dx) < hw && Math.abs(dz) < hl) { const s = Math.sign(dx) || 1; me.x = o.x + s * hw; if (o.v > 4) { me.vy = 3.5; me.x += s * 1.5; shake = .8; sfx('crash', .6); } }
   }
-  me.x = cl(me.x, -900, 900); me.z = cl(me.z, -900, 900);
 }
 
-// ---------- mira / interação ----------
-const HOLD_T = { motor: 1.6, cambio: 1.2, roda: .9, tanque: .9, flip: 1.4 };
+// ---------- mira ----------
 function nearList() {
-  const L = [], held = heldBy(ME);
+  const L = [];
   for (const c of CARS.values()) if (c.vis && Math.abs(c.x - me.x) < 10 && Math.abs(c.z - me.z) < 10) L.push(c.vis.g);
   for (const p of PARTS.values()) if (p.at && p.at.g && p.mesh && Math.abs(p.at.g[0] - me.x) < 6 && Math.abs(p.at.g[2] - me.z) < 6) L.push(p.mesh);
-  for (const o of INTER) { const w = o.getWorldPosition(new T.Vector3()); if (Math.abs(w.x - me.x) < 8 && Math.abs(w.z - me.z) < 8) L.push(o); }
+  for (const o of interNear(me.z)) { const w = o.getWorldPosition(new T.Vector3()); if (Math.abs(w.x - me.x) < 8 && Math.abs(w.z - me.z) < 8) L.push(o); }
   return L;
 }
+const installable = p => p && !ITEMS[p.kind];
 function findTarget() {
   ray.setFromCamera({ x: 0, y: 0 }, cam);
   if (me.car) {
     const c = CARS.get(me.car); if (!c || c.driver !== ME) return null; ray.far = 1.7;
-    const objs = Object.values(c.vis.ctl); if (c.vis.slots.steer) objs.push(c.vis.slots.steer);
-    const h = ray.intersectObjects(objs, true)[0]; if (!h) return null;
-    return h.object.userData.t === 'ctl' ? { t: 'ctl', c: h.object.userData.c, car: c } : { t: 'ctl', c: 'horn', car: c };
+    const objs = Object.values(c.vis.ctl); ['steer', 'shifter'].forEach(s => c.vis.slots[s] && objs.push(c.vis.slots[s]));
+    const h = ray.intersectObjects(objs, true)[0]; if (!h) return null; const u = h.object.userData;
+    return u.t === 'ctl' ? { t: 'ctl', c: u.c, car: c } : { t: 'ctl', c: u.slot === 'shifter' ? 'gear' : 'horn', car: c };
   }
-  ray.far = 3.2; const hits = ray.intersectObjects(nearList(), true);
+  ray.far = 3.2; const hits = ray.intersectObjects(nearList(), true), held = heldBy(ME);
   for (const h of hits) {
-    const u = h.object.userData; if (!u || !u.t || u.t === 'ctl') continue;
-    const held = heldBy(ME);
-    if ((u.t === 'car' || u.t === 'slot') && held && held.kind !== 'galao') { const g = nearestSlot(CARS.get(u.car), held, h.point); if (g) return g; }
-    if (u.t === 'car') { const c = CARS.get(u.car); return { t: 'car', car: c, pt: h.point }; }
+    if (h.object.material === GLASS) continue;   // alcança o interior pela janela
+    const u = h.object.userData; if (!u || !u.t || u.t === 'ctl' || u.t === 'ghostv') continue;
+    if ((u.t === 'car' || u.t === 'slot') && installable(held)) { const g = nearestSlot(CARS.get(u.car), held, h.point); if (g) return g; }
+    if (u.t === 'car') return { t: 'car', car: CARS.get(u.car), pt: h.point };
     if (u.t === 'slot') { const c = CARS.get(u.car); return { t: 'slot', car: c, slot: u.slot, p: part(c, u.slot) }; }
     if (u.t === 'part') return { t: 'part', p: PARTS.get(u.id) };
-    return { t: u.t };
+    return { t: u.t, u };
   }
   return null;
 }
-// encaixe vazio compatível mais perto do ponto mirado
 function nearestSlot(c, held, pt) {
-  if (!c) return null; const m = MODELS[c.model], F = frame(m); let best = null, bd = 1.5;
-  for (const s of modelSlots(m)) {
-    if (SLOT[s] !== held.kind || c.slots[s]) continue; const ps = slotPose(F, s, held);
+  if (!c) return null; const m = MODELS[c.model], F = frame(m), open = bayOpen(c); let best = null, bd = 1.5;
+  for (const s of modelSlots(m, c)) {
+    if (SLOT[s] !== held.kind || c.slots[s] || (!open && BAY.includes(s))) continue; const ps = slotPose(F, s, held);
     const w = (WHEEL_SLOTS.includes(s) ? c.vis.g : c.vis.body).localToWorld(new T.Vector3(ps[0], ps[1] + .15, ps[2])), d = w.distanceTo(pt);
     if (d < bd) { bd = d; best = { t: 'ghost', car: c, slot: s }; }
   }
   return best;
 }
-// fantasmas verdes mostrando onde a peça da mão encaixa
-let ghostKey = '';
+// fantasmas verdes mostrando onde a peça ativa encaixa
 function updGhosts() {
-  const held = heldBy(ME), key = held && held.kind !== 'galao' && !me.car ? held.id : '';
+  const held = heldBy(ME), key = installable(held) && !me.car ? held.id : '';
   for (const c of CARS.values()) {
-    if (!c.vis) continue; const near = key && Math.abs(c.x - me.x) < 9 && Math.abs(c.z - me.z) < 9;
-    for (const s in c.vis.ghosts) { const g = c.vis.ghosts[s]; if (!near || g.userData.k !== key || c.slots[s]) { g.parent && g.parent.remove(g); delete c.vis.ghosts[s]; } }
+    if (!c.vis) continue; const near = key && Math.abs(c.x - me.x) < 9 && Math.abs(c.z - me.z) < 9, open = near && bayOpen(c);
+    for (const s in c.vis.ghosts) { const g = c.vis.ghosts[s]; if (!near || g.userData.k !== key || c.slots[s] || (!open && BAY.includes(s))) { g.parent && g.parent.remove(g); delete c.vis.ghosts[s]; } }
     if (!near) continue; const m = MODELS[c.model];
-    for (const s of modelSlots(m)) { if (SLOT[s] !== held.kind || c.slots[s] || c.vis.ghosts[s]) continue;
+    for (const s of modelSlots(m, c)) { if (SLOT[s] !== held.kind || c.slots[s] || c.vis.ghosts[s] || (!open && BAY.includes(s))) continue;
       const gm = buildPart(held, c.vis.F, s), ps = slotPose(c.vis.F, s, held); gm.traverse(o => { if (o.material) o.material = GHOST; o.userData = { t: 'ghostv' }; o.raycast = () => { }; });
       gm.position.set(ps[0], ps[1], ps[2]); gm.rotation.y += ps[3]; gm.userData.k = key; (WHEEL_SLOTS.includes(s) ? c.vis.g : c.vis.body).add(gm); c.vis.ghosts[s] = gm; }
   }
@@ -120,67 +120,117 @@ function highlight(mesh) {
   if (hiMesh === mesh) return; if (hiMesh && hiMesh.userData.mats) hiMesh.userData.mats.forEach(m => m.emissive && m.emissive.setHex(0));
   hiMesh = mesh; if (mesh && mesh.userData.mats) mesh.userData.mats.forEach(m => m.emissive && m.emissive.setHex(0x3a3a10));
 }
-// texto da ação e duração (0 = instantânea)
-function describe(tg) {
-  const held = heldBy(ME); if (!tg) return held ? [t('pDrop'), 0] : null;
-  switch (tg.t) {
-    case 'part': return held ? [t('pNeedHand'), -1] : [t('pPick', partName(tg.p, true)), 0];
-    case 'slot': if (held && held.kind === 'galao') return [t('pPour'), 0]; return held ? [t('pNeedHand'), -1] : [t('pRemove', partName(tg.p, true)), HOLD_T[tg.p.kind] || .6];
-    case 'ghost': return [t('pInstall', partName(held) + ' → ' + t('s_' + tg.slot)), HOLD_T[held.kind] || .6];
-    case 'car': {
-      if (tg.car.flip) return [t('pFlip'), HOLD_T.flip];
-      if (held && held.kind === 'galao') return [t('pPour'), 0];
-      if (!tg.car.driver) return [t('pEnter', MODELS[tg.car.model].n), 0];
-      return tg.car.slots.seatP && !tg.car.pass ? [t('pEnterP'), 0] : [t('pSeatTaken'), -1];
-    }
-    case 'pump': return [held && held.kind === 'galao' ? t('pPumpCan', FUEL_PRICE) : t('pPump', FUEL_PRICE), 0];
-    case 'shop': return [t('pShop'), 0];
-    case 'bench': return held ? [t('pBench', repairCost(held)), 0] : null;
-    case 'sell': return held ? [t('pSell', sellPrice(held)), 0] : null;
-    case 'hotel': return [t('pHotel'), 0];
-    case 'food': return [t('pFood'), 0];
-    case 'ctl': return [t('ctl_' + (tg.c === 'horn' ? 'horn' : tg.c)), 0];
-  }
-  return null;
-}
-const repairCost = p => Math.round(partValue(p) * (100 - p.cond) / 100 * .45);
-const sellPrice = p => Math.round(partValue(p) * (.2 + .8 * p.cond / 100) * .5 + (p.spec.fuel || 0) * FUEL_PRICE * .5);
 
-function doInstant(tg) {
-  const held = heldBy(ME);
-  if (!tg) { if (held) dropHeld(); return; }
-  switch (tg.t) {
-    case 'part': if (!held) act({ type: 'pick', part: tg.p.id }); break;
-    case 'slot': case 'car':
-      if (held && held.kind === 'galao') { pour(held, tg.car); break; }
-      if (tg.t === 'car' && !tg.car.flip) { if (held) { toast(t('pNeedHand')); break; }
-        if (!tg.car.driver) { if (!tg.car.slots.seatD) { toast(t('noSeat')); break; } act({ type: 'enter', car: tg.car.id, seat: 'D' }); }
-        else if (tg.car.slots.seatP && !tg.car.pass) act({ type: 'enter', car: tg.car.id, seat: 'P' }); }
-      break;
-    case 'pump': pump(held); break;
-    case 'shop': openShop(); break;
-    case 'bench': if (held) { const c = repairCost(held); if (c < 1) toast(t('fixed')); else if (money < c) toast(t('noMoney')); else { money -= c; act({ type: 'pset', part: held.id, cond: 100 }); toast(t('fixed')); sfx('ratchet', .8); } } break;
-    case 'sell': if (held) { const v = sellPrice(held); money += v; act({ type: 'del', part: held.id }); toast(t('sold', v)); sfx('cash', .6); } break;
-    case 'hotel': if (!IS_HOST) { toast(t('onlyHost')); break; } tod = .29; netBroadcast({ m: 'tod', tod }); saveGame(); fade(); toast(t('morning')); break;
-    case 'food': if (money < 15) toast(t('noMoney')); else { money -= 15; toast(t('snack')); } break;
-  }
+// ---------- ações (M1 clicar/segurar, F interagir, M2 largar) ----------
+const bad = txt => ({ txt, bad: 1 });
+function enterAct(c) {
+  const pl = plOf(ME); if (pl.big) return bad(t('handsFull'));
+  if (!c.driver) return c.slots.seatD ? { txt: t('aEnter', MODELS[c.model].n), fn: () => act({ type: 'enter', car: c.id, seat: 'D' }) } : bad(t('noSeat'));
+  return c.slots.seatP && !c.pass ? { txt: t('aEnterP'), fn: () => act({ type: 'enter', car: c.id, seat: 'P' }) } : bad(t('seatTaken'));
 }
-function doHold(tg) {
-  const held = heldBy(ME);
-  if (tg.t === 'slot' && !held) act({ type: 'remove', car: tg.car.id, slot: tg.slot });
-  else if (tg.t === 'ghost' && held) act({ type: 'install', part: held.id, car: tg.car.id, slot: tg.slot });
-  else if (tg.t === 'car' && tg.car.flip) act({ type: 'flip', car: tg.car.id });
+// transferência de líquido segurando o botão
+function pourAct(from, to, txt) {
+  return { txt, hold: (dt, H) => {
+    const ff = fluidOf(from), tf = fluidOf(to); if (!ff || !tf) return false;
+    if (ff.amt <= .01) { toast(t('empty')); return false; } if (tf.amt >= tf.cap - .01) { toast(t('full')); return false; }
+    const rate = from.kind === 'lata' || to.kind === 'lata' || from.kind === 'motor' || to.kind === 'motor' ? 1 : 4;
+    H.acc = (H.acc || 0) + rate * dt; H.prog = tf.amt / tf.cap;
+    if (H.acc >= .25) { act({ type: 'xfer', from: from.id, to: to.id, amt: H.acc }); H.acc = 0; sfx('pour', .25); } return true; } };
+}
+function timedAct(txt, dur, fn) { return { txt, hold: (dt, H) => { H.prog = (H.prog || 0) + dt / dur; if (H.prog >= 1) { fn(); return false; } return true; } }; }
+// enche a partir de bomba/torneira; cobra por litro
+function fillAct(txt, to, ft, price) {
+  return { txt, hold: (dt, H) => {
+    const f = fluidOf(to); if (!f) return false; if (f.amt >= f.cap - .01) { toast(t('full')); return false; }
+    if (price && money < price * .5) { toast(t('noMoney')); return false; }
+    H.acc = (H.acc || 0) + 5 * dt; H.prog = f.amt / f.cap;
+    if (H.acc >= .5) { const amt = Math.min(H.acc, f.cap - f.amt); money -= amt * price; act({ type: 'fill', part: to.id, ft, amt }); H.acc = 0; sfx('pour', .25); } return true; } };
+}
+function chargeAct(txt, b) {
+  return { txt, hold: (dt, H) => {
+    if (b.spec.charge >= b.spec.cap - .1) { toast(t('charged')); return false; } if (money < 1) { toast(t('noMoney')); return false; }
+    H.acc = (H.acc || 0) + 6 * dt; H.prog = b.spec.charge / b.spec.cap;
+    if (H.acc >= 1) { money -= H.acc * .5; act({ type: 'charge', part: b.id, amt: H.acc }); H.acc = 0; } return true; } };
+}
+function repairAct(c) {
+  return { txt: t('aRepair', Math.round(c.hp == null ? 100 : c.hp)), hold: (dt, H) => {
+    if ((c.hp == null ? 100 : c.hp) >= 100) { toast(t('repaired')); return false; }
+    H.acc = (H.acc || 0) + 5 * dt; H.prog = (c.hp || 0) / 100;
+    if (H.acc >= 1) { act({ type: 'repair', car: c.id, amt: H.acc }); H.acc = 0; sfx('ratchet', .3); } return true; } };
+}
+const nearestCar = (x, z, r) => { let b = null, bd = r; for (const c of CARS.values()) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; b = c; } } return b; };
+function actionsFor(tg) {
+  const a = heldBy(ME), pl = plOf(ME), A = {}, cont = a && CONTAINERS[a.kind];
+  if (a) A.m2 = { txt: t('aDrop'), fn: dropHeld };
+  if (!tg || !pl) return A;
+  switch (tg.t) {
+    case 'part': {
+      const fp = fluidOf(tg.p);
+      if (cont && fp && tg.p !== a) { A.m1 = pourAct(a, tg.p, t('aPour', partName(tg.p))); A.f = pourAct(tg.p, a, t('aCollect', partName(tg.p))); break; }
+      A.m1 = slotFor(pl, tg.p, me.sel) == null ? bad(BIG[tg.p.kind] ? t('handsFull') : t('invFull')) : { txt: t('aPick', partName(tg.p, true)), fn: () => act({ type: 'pick', part: tg.p.id, i: me.sel }) };
+      break;
+    }
+    case 'slot': {
+      const c = tg.car, p = tg.p, fp = fluidOf(p); A.f = enterAct(c);
+      if (!p) break;
+      if (cont && fp) { A.m1 = pourAct(a, p, t('aPour', partName(p))); A.f = pourAct(p, a, t('aCollect', partName(p))); break; }
+      if (a && a.kind === 'chave') { A.m1 = repairAct(c); break; }
+      if ((tg.slot === 'seatD' && c.driver) || (tg.slot === 'seatP' && c.pass)) { A.m1 = bad(t('seatTaken')); break; }
+      if (tg.slot === 'engine' && MOBO_SLOTS.some(s => c.slots[s])) { A.m1 = bad(t('moboFirst')); break; }
+      if (slotFor(pl, p, me.sel) == null) { A.m1 = bad(BIG[p.kind] ? t('handsFull') : t('invFull')); break; }
+      if (tg.slot === 'hood' || (tg.slot === 'trunk' && !frame(MODELS[c.model]).bed)) A.m1 = { txt: t('aLid', partName(p)), lid: 1 };
+      else A.m1 = { txt: t('aRemove', partName(p, true)), fn: () => act({ type: 'remove', car: c.id, slot: tg.slot, i: me.sel }) };
+      break;
+    }
+    case 'ghost': A.m1 = { txt: t('aInstall', partName(a) + ' → ' + t('s_' + tg.slot)), fn: () => act({ type: 'install', part: a.id, car: tg.car.id, slot: tg.slot }) }; A.f = enterAct(tg.car); break;
+    case 'car': {
+      const c = tg.car;
+      if (c.flip) { A.m1 = timedAct(t('aFlip'), 1.4, () => act({ type: 'flip', car: c.id })); break; }
+      if (a && a.kind === 'chave') A.m1 = (c.hp == null ? 100 : c.hp) < 100 ? repairAct(c) : bad(t('repaired'));
+      else if (cont) {
+        const f = a.spec.fl, tp = f.amt > .05 ? carFluidTarget(c, f.ft) : null;
+        if (f.amt > .05) A.m1 = !tp ? bad(t(f.ft === 'oleo' ? 'noEngine' : f.ft === 'agua' ? 'noRadiator' : 'noTank')) : (f.ft === 'oleo' || f.ft === 'agua') && !bayOpen(c) ? bad(t('openHood')) : pourAct(a, tp, t('aPour', partName(tp)));
+        const tk = part(c, 'tank'); if (tk) A.f = pourAct(tk, a, t('aSiphon'));
+      }
+      A.f = A.f || enterAct(c); break;
+    }
+    case 'pump': { const ft = tg.u.ft, pr = FLUID_PRICE[ft], c = nearestCar(me.x, me.z, 9), tk = c && part(c, 'tank');
+      A.m1 = cont ? fillAct(t('aFillCan', t('f_' + ft), pr), a, ft, pr) : tk ? fillAct(t('aFillCar', t('f_' + ft), pr), tk, ft, pr) : bad(t('noCarNear')); break; }
+    case 'tap': A.m1 = cont ? fillAct(t('aTap'), a, 'agua', 0) : bad(t('needCan')); break;
+    case 'charger': { const b = a && a.kind === 'bateria' ? a : (() => { const c = nearestCar(me.x, me.z, 9); return c && part(c, 'battery'); })();
+      A.m1 = b ? chargeAct(t('aCharge', partName(b)), b) : bad(t('noBatNear')); break; }
+    case 'shop': A.m1 = A.f = { txt: t('aShop'), fn: () => openShop(tg.u.f, tg.u.d) }; break;
+    case 'sell': if (a) A.f = { txt: t('aSell', sellPrice(a)), fn: () => { const v = sellPrice(a); money += v; act({ type: 'del', part: a.id }); toast(t('sold', v)); sfx('cash', .6); } }; else A.f = bad(t('sellHint')); break;
+    case 'paint': A.m1 = A.f = { txt: t('aPaint'), fn: () => { const c = nearestCar(me.x, me.z, 14); c ? openPaint(c) : toast(t('noCarNear')); } }; break;
+    case 'hotel': A.f = { txt: t('aHotel'), fn: () => { if (!IS_HOST) return toast(t('onlyHost')); tod = .29; netBroadcast({ m: 'tod', tod }); saveGame(); fade(); toast(t('morning')); } }; break;
+    case 'food': A.f = { txt: t('aFood'), fn: () => { if (money < 15) return toast(t('noMoney')); money -= 15; toast(t('snack')); } }; break;
+    case 'ctl': A.m1 = { txt: t('ctl_' + tg.c), fn: () => carCtl(tg.car, tg.c) }; if (tg.c === 'gear') A.m2 = { txt: '', fn: () => carCtl(tg.car, 'gear', true) }; break;
+  }
+  return A;
 }
 function dropHeld() { const h = heldBy(ME); if (!h) return; act({ type: 'drop', part: h.id, pos: [me.x + Math.sin(me.yaw) * 1.1, 0, me.z - Math.cos(me.yaw) * 1.1, me.yaw] }); }
-function nearestCar(x, z, r) { let b = null, bd = r; for (const c of CARS.values()) { const d = Math.hypot(c.x - x, c.z - z); if (d < bd) { bd = d; b = c; } } return b; }
-function pump(held) {
-  if (held && held.kind === 'galao') { const l = Math.min(held.spec.cap - held.spec.fuel, money / FUEL_PRICE); if (l < .5) return toast(money < FUEL_PRICE ? t('noMoney') : t('full')); money -= l * FUEL_PRICE; act({ type: 'pset', part: held.id, fuel: held.spec.fuel + l }); return toast(t('fueled', l.toFixed(0), (l * FUEL_PRICE).toFixed(0))); }
-  const c = nearestCar(me.x, me.z, 9), tk = c && part(c, 'tank'); if (!tk) return toast(t('noTank'));
-  const l = Math.min(tk.spec.cap - tk.spec.fuel, money / FUEL_PRICE); if (l < .5) return toast(money < FUEL_PRICE ? t('noMoney') : t('full'));
-  money -= l * FUEL_PRICE; act({ type: 'pset', part: tk.id, fuel: tk.spec.fuel + l }); toast(t('fueled', l.toFixed(0), (l * FUEL_PRICE).toFixed(0))); sfx('fuel', .5);
+// começa uma ação (botão 'm1' ou 'f'); as de segurar continuam no laço
+function startAction(key) {
+  const A = actionsFor(target)[key]; if (!A) return;
+  if (A.bad) { toast(A.txt); return; }
+  if (A.lid) { const c = target.car; LIDDRAG = { car: c, slot: target.slot, acc: 0, moved: false, a0: (c.lids && c.lids[target.slot]) || 0 }; return; }
+  if (A.hold) { HOLD = { key, tg: target, A, prog: 0, acc: 0 }; return; }
+  A.fn && A.fn();
 }
-function pour(can, c) { const tk = part(c, 'tank'); if (!tk) return toast(t('noTank')); const l = Math.min(can.spec.fuel, tk.spec.cap - tk.spec.fuel); if (l < .1) return toast(can.spec.fuel < .1 ? t('noFuel') : t('full'));
-  act({ type: 'pset', part: tk.id, fuel: tk.spec.fuel + l }); act({ type: 'pset', part: can.id, fuel: can.spec.fuel - l }); toast(t('fueled', l.toFixed(0), 0)); sfx('fuel', .5); }
+function sameTarget(a, b) { return a && b && a.t === b.t && a.car === b.car && a.slot === b.slot && a.p === b.p && (a.u ? b.u && a.u.t === b.u.t : true); }
+function holdStep(dt, down) {
+  if (!HOLD) return; if (!down[HOLD.key] || !sameTarget(HOLD.tg, target)) { HOLD = null; return; }
+  if (HOLD.A.hold(dt, HOLD) === false) HOLD = null;
+}
+function lidMove(dy) {
+  const L = LIDDRAG; L.acc += dy; if (Math.abs(L.acc) > 10) L.moved = true;
+  if (L.moved) { const c = L.car; c.lids = c.lids || {}; c.lids[L.slot] = cl(L.a0 + L.acc * .007, 0, 1.25); }
+}
+function lidEnd() {
+  const L = LIDDRAG; LIDDRAG = null; if (!L) return;
+  if (L.moved) { act({ type: 'lid', car: L.car.id, slot: L.slot, ang: L.car.lids[L.slot] }); sfx('door', .3); }
+  else act({ type: 'remove', car: L.car.id, slot: L.slot, i: me.sel });
+}
 
 // ---------- controles do carro ----------
 function carCtl(c, what, alt) {
@@ -189,9 +239,10 @@ function carCtl(c, what, alt) {
   if (what === 'key') { if (c.eng) { c.eng = 0; sfx('click', .5); } else if (!cranking) { cranking = .9; sfx('crank', .6); } }
   else if (what === 'hb') { c.hb = c.hb ? 0 : 1; sfx('click', .5); }
   else if (what === 'lights') { c.lt = c.lt ? 0 : 1; sfx('click', .4); }
-  else if (what === 'horn') { horn(); }
+  else if (what === 'horn') horn();
   else if (what === 'gear') {
-    if (!s.gb) return toast(t('noGearbox')); const n = s.gb.r.length, vf = c.vf || 0; let g = c.gear + (alt ? -1 : 1);
+    if (!s.gb) return toast(t('noGearbox')); if (!s.shifter) return toast(t('noShifter'));
+    const n = s.gb.r.length, vf = c.vf || 0; let g = c.gear + (alt ? -1 : 1);
     g = cl(g, s.gb.noR ? 0 : -1, n); if (g === -1 && vf > 2) { toast(t('grind')); sfx('grind', .6); return; } c.gear = g; sfx('click', .35);
   }
 }
@@ -201,47 +252,64 @@ function horn() { const c = me.car && CARS.get(me.car); if (!c || hornCD > 0 || 
 function drive(dt) {
   const c = CARS.get(me.car); if (!c) return;
   if (cranking > 0) { cranking -= dt; const b = part(c, 'battery'); if (b) b.spec.charge = Math.max(0, b.spec.charge - 3 * dt);
-    if (cranking <= 0) { cranking = 0; if (tryStart(c)) { c.eng = 1; if (!c.gear) { } toast(t('started')); sfx('start', .7); } } }
-  const inp = { th: K.KeyW || K.ArrowUp ? 1 : 0, br: K.KeyS || K.ArrowDown ? 1 : 0, st: ((K.KeyD || K.ArrowRight) ? 1 : 0) - ((K.KeyA || K.ArrowLeft) ? 1 : 0) };
-  // ré automática ao segurar S parado em ré? não: câmbio manual. Só freio.
+    if (cranking <= 0) { cranking = 0; if (tryStart(c)) { c.eng = 1; toast(t('started')); sfx('start', .7); } } }
+  const inp = { th: K.KeyW || K.ArrowUp ? 1 : 0, br: K.KeyS || K.ArrowDown ? 1 : 0, st: ((K.KeyD || K.ArrowRight) ? 1 : 0) - ((K.KeyA || K.ArrowLeft) ? 1 : 0), boost: K.ShiftLeft || K.ShiftRight, hb: K.Space };
   if (!part(c, 'steer') && inp.st && Math.random() < dt) toast(t('noWheel'));
-  const x0 = c.x, z0 = c.z; stepCar(c, inp, dt); collideCar(c, dt);
-  const d = Math.hypot(c.x - x0, c.z - z0); if (onRoad(c.x, c.z) && c.eng) { distAcc += d; if (distAcc > 10) { money += 1; distAcc -= 10; } }
-  lapCheck(c);
+  const x0 = c.x, z0 = c.z; stepCar(c, inp, dt); collideCar(c, dt); hitAnimals(c);
+  const d = Math.hypot(c.x - x0, c.z - z0); if (onRoad(c.x, c.z) && c.eng) { distAcc += d; if (distAcc > 25) { money += 1; distAcc -= 25; } }
+  infractions(c, dt); lapCheck(c);
+}
+// radar (paga por velocidade acima de 80, uma vez por radar até se afastar), raspão no trânsito e contramão
+const radarUsed = new Set(), nearCD = new Map(); let wrongAcc = 0, wrongMsgT = 0;
+function infractions(c, dt) {
+  const kmh = Math.abs(c.vf || 0) * 3.6, m = MODELS[c.model];
+  for (const rd of radarsNear(c.z)) {
+    const d = Math.abs(c.z - rd.z); if (d > 250) { radarUsed.delete(rd.id); continue; }
+    if (d < 4 && Math.abs(c.x) < 10 && !radarUsed.has(rd.id) && kmh > 80 && radarOn(rd)) { radarUsed.add(rd.id); const pay = Math.round((kmh - 80) * 1.5 + 20); money += pay; flash(); toast(t('radar', kmh | 0, pay)); sfx('flash', .6); }
+  }
+  for (const [k, v] of nearCD) if (v < performance.now()) nearCD.delete(k);
+  if (kmh > 80) for (const o of TRAF) {
+    if (Math.abs(o.z - c.z) > o.hl + 1.5 || nearCD.has(o.i)) continue; const gap = Math.abs(o.x - c.x) - o.hw - m.W / 2;
+    if (gap > .05 && gap < 1.2) { nearCD.set(o.i, performance.now() + 5000); money += 25; toast(t('nearMiss', 25)); sfx('cash', .3); }
+  }
+  const wrong = (c.vz < -8 && c.x < -.5 && c.x > -ROAD_HW) || (c.vz > 8 && c.x > .5 && c.x < ROAD_HW);
+  wrongMsgT -= dt; if (wrong) { wrongAcc += Math.abs(c.vz) * dt; if (wrongAcc > 40) { wrongAcc -= 40; money += 4; if (wrongMsgT <= 0) { wrongMsgT = 8; toast(t('wrongWay')); } } }
 }
 function lapCheck(c) {
+  const TR = chunkInfo(chunkOf(c.z)).track; if (!TR) return;
   const near = (p, r) => Math.hypot(c.x - p[0], c.z - p[1]) < r;
-  if (near(TRACK.start, 9)) {
+  if (near(TR.start, 9)) {
     if (lapT != null && lapCP >= 3) { const lt = (performance.now() - lapT) / 1000; let msg = t('lap', fmtT(lt));
       if (bestLap == null || lt < bestLap) { const rw = Math.round(cl(200 - lt, 40, 400)); if (bestLap != null) { money += rw; msg += ' · ' + t('newBest', rw); } bestLap = lt; }
       toast(msg); lapT = performance.now(); lapCP = 0; if (NET.mode !== 'solo') sayChat('🏁 ' + fmtT(lt)); }
     else if (lapT == null || lapCP === 0) { if (lapT == null) toast(t('lapStart')); lapT = performance.now(); lapCP = 0; }
   }
-  if (lapT != null && lapCP < 3 && near(TRACK.cps[lapCP], 16)) lapCP++;
+  if (lapT != null && lapCP < 3 && near(TR.cps[lapCP], 18)) lapCP++;
 }
 const fmtT = s => Math.floor(s / 60) + ':' + (s % 60).toFixed(2).padStart(5, '0');
 
 // ---------- câmera ----------
 function updCamera(dt) {
+  const hm = heldBy(ME); if (hm && hm.mesh) hm.mesh.visible = !me.car && !me.tp;
   shake *= Math.exp(-dt * 5); const sx = rnd(-1, 1) * shake * .05, sy = rnd(-1, 1) * shake * .05;
   if (me.car) {
     const c = CARS.get(me.car); if (!c) return;
     if (me.tp) { const yaw = c.h + me.ly, D = 4 + MODELS[c.model].L * .8, p = .25 + me.lp * -.6; cam.position.set(c.x - Math.sin(yaw) * D * Math.cos(p) + sx, 1.2 + D * Math.sin(p) + MODELS[c.model].H, c.z + Math.cos(yaw) * D * Math.cos(p)); cam.lookAt(c.x, 1.2, c.z); }
-    else { const w = seatWorld(c, me.seat); cam.position.set(w.x + sx, w.y + sy, w.z); cam.rotation.set(me.lp + (c.vis.body.rotation.x || 0) * 0, -(c.h + me.ly), 0, 'YXZ'); }
+    else { const w = seatWorld(c, me.seat); cam.position.set(w.x + sx, w.y + sy, w.z); cam.rotation.set(me.lp, -(c.h + me.ly), 0, 'YXZ'); }
     return;
   }
   const ey = me.y + 1.62;
   if (me.tp) { const D = 3.2; cam.position.set(me.x - Math.sin(me.yaw) * D * Math.cos(me.pitch), ey + .3 - Math.sin(me.pitch) * D, me.z + Math.cos(me.yaw) * D * Math.cos(me.pitch)); cam.rotation.set(me.pitch, -me.yaw, 0, 'YXZ'); }
   else { cam.position.set(me.x + sx, ey + sy, me.z); cam.rotation.set(me.pitch, -me.yaw, 0, 'YXZ'); }
 }
-// atualiza avatares (o meu só aparece em 3ª pessoa)
+// avatares (o meu só aparece em 3ª pessoa)
 function updAvatars(dt) {
   for (const p of PLAYERS.values()) {
     const mine = p.id === ME;
     if (mine) { p.x = me.x; p.y = me.y; p.z = me.z; p.yaw = me.yaw; p.car = me.car; p.seat = me.seat; p.mv = me.moving; }
     else if (p.tx != null) { const k = Math.min(1, dt * 12); p.x += (p.tx - p.x) * k; p.y += (p.ty - p.y) * k; p.z += (p.tz - p.z) * k; p.yaw += Math.atan2(Math.sin(p.tyaw - p.yaw), Math.cos(p.tyaw - p.yaw)) * k; }
     const c = p.car && CARS.get(p.car);
-    if (c && c.vis) { const w = seatWorld(c, p.seat); p.av.position.set(w.x, w.y - 1.6, w.z); p.av.rotation.y = -c.h; animAvatar(p.av, 0, dt, 1); p.av.visible = !mine || me.tp; }
-    else { p.av.position.set(p.x, p.y, p.z); p.av.rotation.y = -p.yaw; animAvatar(p.av, p.mv, dt, 0); p.av.visible = !mine || me.tp; }
+    if (c && c.vis) { const w = seatWorld(c, p.seat), bx = -Math.sin(c.h) * .12, bz = Math.cos(c.h) * .12; p.av.position.set(w.x + bx, w.y - 1.62, w.z + bz); p.av.rotation.set(0, -c.h, 0); animAvatar(p.av, 0, dt, 1); p.av.visible = !mine || me.tp; }
+    else { p.av.position.set(p.x, p.y, p.z); p.av.rotation.set(0, -p.yaw, 0); animAvatar(p.av, p.mv, dt, 0); p.av.visible = !mine || me.tp; }
   }
 }

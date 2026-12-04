@@ -1,6 +1,6 @@
-/* Trânsito da rodovia (lógica da Estrada Livre original). Só o anfitrião simula; os outros recebem posições (msg 'tr') e
+/* Trânsito da rodovia (lógica da Estrada Livre original), pouco e só perto dos jogadores: quem fica longe reaparece adiante. Só o anfitrião simula; os outros recebem posições (msg 'tr') e
    extrapolam. Os carros do trânsito não são desmontáveis: cada um vira poucas malhas (geometria juntada) para pesar pouco. */
-const LX = [-5.25, -1.75, 1.75, 5.25], TR_END = 745, TR_N = 32;
+const LX = [-5.25, -1.75, 1.75, 5.25], TR_N = 9, TR_FAR = 650;
 const TR_MODELS = ['uno', 'uno', 'gol', 'gol', 'celta', 'celta', 'sivik', 'sivik', 'paliu', 'besouro', 'kombo', 'hylux', 'hylux', 'escania', 'escania', 'multiplo', 'mustango', 'kaiju'];
 const TR_SPEED = { escania: .68, kombo: .8, besouro: .85, hylux: .92, robin: .8, pilula: .5 };
 const TRAF = [];
@@ -27,7 +27,7 @@ function mergeGroup(root, keep) {
 function trafficMesh(model, color) {
   const m = MODELS[model], F = frame(m), ch = buildChassis({ id: 'traf', model, color, slots: {} }), root = new T.Group(); root.add(ch.body);
   for (const s of modelSlots(m)) {
-    const k = SLOT[s]; if (['motor', 'cambio', 'bateria', 'tanque', 'escape'].includes(k) || (k === 'aerofolio' && !m.spoiler)) continue;
+    const k = SLOT[s]; if (['motor', 'cambio', 'bateria', 'tanque', 'escape', 'radiador', 'alavanca'].includes(k) || (k === 'aerofolio' && !m.spoiler)) continue;
     const p = { kind: k, model, color, spec: originalSpec(m, k), cond: 100 }, mesh = buildPart(p, F, s), ps = slotPose(F, s, p);
     mesh.position.set(ps[0], ps[1], ps[2]); mesh.rotation.y += ps[3]; root.add(mesh);
   }
@@ -40,20 +40,32 @@ function addTraffic(i, model, color, home) {
 }
 function trafficClear() { for (const c of TRAF) S.remove(c.g); TRAF.length = 0; }
 function trafficInit() {
-  trafficClear(); const per = TR_N / 4;
-  for (let i = 0; i < TR_N; i++) { const home = i % 4, k = Math.floor(i / 4), mk = pick(TR_MODELS);
-    const c = addTraffic(i, mk, Math.random() < .5 ? MODELS[mk].col : pick(CAR_COLORS), home);
-    c.z = -TR_END + (k + rnd(.1, .7)) * (2 * TR_END / per); c.v = c.v0; }
+  trafficClear();
+  for (let i = 0; i < TR_N; i++) { const home = i % 4, mk = pick(TR_MODELS), c = addTraffic(i, mk, Math.random() < .5 ? MODELS[mk].col : pick(CAR_COLORS), home);
+    c.z = me.z + rnd(-TR_FAR, TR_FAR) * .8; if (Math.abs(c.z - me.z) < 60) c.z += 120 * Math.sign(c.z - me.z || 1); c.v = c.v0; }
+}
+// carro longe de todo mundo reaparece numa ponta, vindo na direção de algum jogador
+function trafficRecycle(c, P) {
+  let to = null;
+  if (P.some(([, z]) => Math.abs(z - c.z) < TR_FAR)) {
+    // jogadores separados: divide o trânsito, mandando para quem está sem nenhum carro por perto
+    if (P.length < 2 || P.some(([, z]) => Math.abs(z - c.z) < 250) || Math.random() > .02) return;
+    to = P.find(([, z]) => !TRAF.some(o => Math.abs(o.z - z) < TR_FAR * .8)); if (!to) return;
+  }
+  const [, pz] = to || pick(P), z = pz - c.dir * rnd(380, TR_FAR - 20);
+  if (TRAF.some(o => o !== c && o.dir === c.dir && Math.abs(o.z - z) < 25)) return;
+  c.z = z; c.x = c.tx = LX[c.home]; c.v = c.v0;
 }
 // obstáculos na pista: carros dos jogadores (parados ou não) e gente a pé
 function trafficObstacles() {
   const ob = [];
   for (const c of CARS.values()) if (Math.abs(c.x) < 9) { const m = MODELS[c.model], hx = Math.abs(Math.sin(c.h)) * m.L / 2 + Math.abs(Math.cos(c.h)) * m.W / 2, hz = Math.abs(Math.cos(c.h)) * m.L / 2 + Math.abs(Math.sin(c.h)) * m.W / 2; ob.push({ x: c.x, z: c.z, hw: hx, hl: hz, vz: c.driver ? c.vz || 0 : 0 }); }
   for (const p of PLAYERS.values()) if (!p.car && Math.abs(p.x) < 8) ob.push({ x: p.x, z: p.z, hw: .4, hl: .4, vz: 0 });
+  for (const a of ANIM.values()) if (Math.abs(a.x) < 9) ob.push({ x: a.x, z: a.z, hw: ANIM_K[a.k].r, hl: ANIM_K[a.k].len / 2, vz: 0 });
   return ob;
 }
 function trafficStep(dt) {
-  if (!IS_HOST || !TRAF.length) return; const ob = trafficObstacles();
+  if (!IS_HOST || !TRAF.length) return; const ob = trafficObstacles(), P = playerSpots();
   const ahead = (c, x, rg) => { for (const o of ob) { if (Math.abs(o.x - x) > o.hw + c.hw + .3) continue; const g = (o.z - c.z) * c.dir - o.hl - c.hl; if (g > -2 && g < rg) return true; } return false; };
   const free = (c, x) => { for (const o of TRAF) if (o !== c && o.dir === c.dir && Math.abs(o.x - x) < 2.4 && Math.abs(o.z - c.z) < c.hl + o.hl + 12) return false; return !ahead(c, x, 10); };
   for (const c of TRAF) {
@@ -66,7 +78,7 @@ function trafficStep(dt) {
     for (const o of TRAF) { if (o === c || o.dir !== c.dir || Math.abs(o.x - c.x) > 2.3) continue; const g = (o.z - c.z) * c.dir - o.hl - c.hl; if (g > 0 && g < 40) tv = Math.min(tv, Math.max(0, o.v + (g - 12) * .5)); }
     for (const o of ob) { if (Math.abs(o.x - c.x) > o.hw + c.hw + .4) continue; const g = (o.z - c.z) * c.dir - o.hl - c.hl; if (g > -1 && g < 45) tv = Math.min(tv, Math.max(0, o.vz * c.dir + (g - 7) * .7)); }
     c.br = tv < c.v - .5; c.v += cl(tv - c.v, -10 * dt, 3 * dt); c.z += c.dir * c.v * dt;
-    if (c.dir > 0 && c.z > TR_END) c.z = -TR_END; else if (c.dir < 0 && c.z < -TR_END) c.z = TR_END;
+    trafficRecycle(c, P);
   }
 }
 // anfitrião manda as posições ~4×/s
@@ -85,7 +97,7 @@ function trafficRecv(m, full) {
 function trafficVisual(dt) {
   for (const c of TRAF) {
     if (!IS_HOST && c.nz != null) { c.nz += c.dir * c.v * dt; if (Math.abs(c.nz - c.z) > 60) c.z = c.nz; const k = Math.min(1, dt * 6); c.z += (c.nz - c.z) * k; c.x += (c.nx - c.x) * k; }
-    c.g.position.set(c.x, 0, c.z); c.g.visible = Math.abs(c.z - cam.position.z) < 420 && Math.abs(c.x - cam.position.x) < 420;
+    c.g.position.set(c.x, 0, c.z); c.g.visible = Math.abs(c.z - cam.position.z) < ([260, 420, 560][OPT.view] || 420) && Math.abs(c.x - cam.position.x) < 420;
     c.tail.color.setHex(c.br ? 0xff2020 : 0x701010);
   }
 }

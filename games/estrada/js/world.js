@@ -1,26 +1,61 @@
-// Mapa: estradas, pontos (posto, mecânica, restaurante, hotel, autódromo), colisões e ciclo dia/noite.
-const COLS = [], ROADS = [], PAVED = [], INTER = [], LOTS = [];
-let S, sun, hemi, nightLights = [];
+/* Mundo: rodovia reta e infinita ao longo de z (a frente da viagem é -z), gerada em trechos de CH metros a partir de uma semente.
+   Cada trecho tem um tipo (garagem, posto, mecânica, restaurante, hotel, autódromo ou nada), talvez um radar e talvez uma
+   região de animais. O visual de cada trecho é montado/desmontado perto da câmera; carros e peças ficam em game.js. */
+const CH = 300, ROAD_HW = 7;
+const CHUNKS = new Map(), INFO = new Map();
+let S, sun, hemi, WSEED = 1, ground, STARS, UFO = null, ufoT = 30;
+const LAMP_N = 4, lampPool = [];
 function srand(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-const SPAWN = { x: 13, z: 205 };
-const SHOP_DROP = { x: 47.5, z: 166 };
-const TRACK = { start: [370, -380], cps: [[450, -170], [530, -380], [450, -590]] };
+const chunkOf = z => Math.floor(z / CH);
+const LOT_MODELS = {
+  posto: ['escania', 'hylux', 'uno', 'gol', 'paliu', 'celta'],
+  mec: ['uno', 'gol', 'celta', 'kombo', 'robin', 'multiplo', 'besouro', 'sivik', 'paliu'],
+  rest: ['sivik', 'paliu', 'multiplo', 'pilula', 'hylux', 'besouro', 'gol'],
+  hotel: ['mustango', 'kaiju', 'hylux', 'escania', 'sivik', 'besouro', 'supro'],
+  pista: ['kaiju', 'supro', 'furacao', 'cavallo', 'mustango'],
+  vazio: ['uno', 'gol', 'celta', 'paliu', 'kombo', 'besouro', 'hylux', 'robin'],
+};
+const TYPE_W = [['vazio', 40], ['posto', 14], ['mec', 10], ['rest', 11], ['hotel', 9], ['pista', 6]];
+// layout de cada tipo em coordenadas locais: u = distância do eixo da estrada (para o lado s), v = ao longo de z a partir do centro do trecho
+// spots: [u, v, direção] ('in' = de frente para a estrada, 'fwd' = sentido -z)
+const LAYOUT = {
+  garagem: { lot: [9, 48, -26, 26], spots: [], loose: [28, 45, 3, 10, 0], sign: 'spot_garagem' },
+  posto: { lot: [9, 62, -36, 36], spots: [[52, 19, 'in'], [52, 25, 'in'], [52, 31, 'in']], loose: [40, 60, -34, -16, 3], sign: 'spot_posto' },
+  mec: { lot: [9, 72, -42, 42], spots: [[30, -36, 'in'], [30, -30, 'in'], [30, -24, 'in'], [30, 24, 'in'], [30, 30, 'in'], [30, 36, 'in']], loose: [45, 60, -12, 12, 12], sign: 'spot_mec' },
+  rest: { lot: [9, 56, -30, 30], spots: [[24, -24, 'in'], [24, -18, 'in'], [24, 18, 'in'], [24, 24, 'in']], loose: [12, 33, -9, 9, 5], sign: 'spot_rest' },
+  hotel: { lot: [9, 64, -36, 36], spots: [[26, -30, 'in'], [26, -24, 'in'], [26, -18, 'in'], [26, 18, 'in'], [26, 24, 'in']], loose: [12, 38, -10, 10, 5], sign: 'spot_hotel' },
+  pista: { lot: [9, 56, 12, 42], spots: [[18, 28, 'fwd'], [25, 28, 'fwd'], [32, 28, 'fwd'], [39, 28, 'fwd'], [46, 28, 'fwd']], loose: [12, 54, 34, 41, 5], sign: 'spot_pista' },
+  vazio: { lot: null, spots: [], loose: [10, 16, -100, 100, 0] },
+};
+function chunkInfo(k) {
+  if (INFO.has(k)) return INFO.get(k);
+  const r = srand(WSEED * 7919 + k * 104729 + 13), zc = (k + .5) * CH;
+  const fixed = { 0: 'garagem', '-1': 'posto', '-2': 'mec', 1: 'rest', '-4': 'pista', '-6': 'hotel', '-3': 'vazio', '-5': 'vazio' }[k];
+  let type = fixed; if (!type) { let x = r() * 90; for (const [n, w] of TYPE_W) { x -= w; if (x <= 0) { type = n; break; } } type = type || 'vazio'; }
+  const s = k === 0 ? 1 : r() < .5 ? -1 : 1, L = LAYOUT[type];
+  const I = { k, zc, type, s, L, spots: [], radars: [], anim: false, loose: L.loose };
+  const toW = (u, v) => [s * u, zc + v];
+  const hd = d => d === 'in' ? -s * Math.PI / 2 : d === 'fwd' ? 0 : Math.PI;
+  for (const [u, v, d] of L.spots) { const [x, z] = toW(u, v); I.spots.push([x, z, hd(d), LOT_MODELS[type][r() * LOT_MODELS[type].length | 0]]); }
+  if (type === 'vazio' && r() < .45) { const v = (r() - .5) * 200, d = r() < .5 ? 'fwd' : 'back'; const [x, z] = toW(11.5, v); I.spots.push([x, z, hd(d), LOT_MODELS.vazio[r() * 8 | 0]]); I.loose = [9.5, 16, v - 8, v + 8, 2]; }
+  if (r() < .5 && type !== 'garagem') { const rs = -s, v = (r() - .5) * 220; I.radars.push({ id: 'r' + k, x: rs * 9, z: zc + v, s: rs }); }
+  I.anim = !['garagem', 'pista'].includes(type) && k < -2 && r() < .38;
+  if (type === 'pista') { const P = (u, v) => toW(u, v); I.track = { start: P(60, 0), cps: [P(110, -130), P(160, 0), P(110, 130)] }; }
+  INFO.set(k, I); return I;
+}
+const urect = (I, u0, u1, v0, v1) => I.s > 0 ? [u0, I.zc + v0, u1, I.zc + v1] : [-u1, I.zc + v0, -u0, I.zc + v1];
 
-function solid(x, z, hw, hl) { COLS.push({ x, z, hw, hl }); }
-function paved(x0, z0, x1, z1, c, par) { PAVED.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)]); const p = new T.Mesh(new T.PlaneGeometry(Math.abs(x1 - x0), Math.abs(z1 - z0)), mat(c || 0x55585c)); p.rotation.x = -Math.PI / 2; p.position.set((x0 + x1) / 2, .035, (z0 + z1) / 2); par.add(p); }
-function inter(mesh, t, extra) { mesh.traverse(o => o.userData = { t, ...(extra || {}) }); INTER.push(mesh); return mesh; }
-function bld(x, z, w, h, l, c, par) { const b = box(w, h, l, c, x, h / 2, z, par); solid(x, z, w / 2, l / 2); return b; }
-
+// ---------- texturas ----------
 function roadTex(kind) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 256; const g = c.getContext('2d');
   g.fillStyle = kind === 'track' ? '#2c2e31' : '#36393d'; g.fillRect(0, 0, 256, 256); g.fillStyle = '#eee'; g.fillRect(6, 0, 5, 256); g.fillRect(245, 0, 5, 256);
-  if (kind === 'track') { for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#d22' : '#fff'; g.fillRect(0, i * 64, 6, 64); g.fillRect(250, i * 64, 6, 64); } }
+  if (kind === 'track') { for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#dd2222' : '#ffffff'; g.fillRect(0, i * 64, 6, 64); g.fillRect(250, i * 64, 6, 64); } }
   else if (kind === 'hw') { g.fillStyle = '#e8c020'; g.fillRect(122, 0, 4, 256); g.fillRect(130, 0, 4, 256); g.fillStyle = '#ddd';[66, 190].forEach(x => g.fillRect(x - 2, 0, 4, 110)); }
   else { g.fillStyle = '#e8c020'; g.fillRect(126, 0, 4, 140); }
   const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; return t;
 }
-// faixa de estrada ao longo de uma polilinha
-function roadStrip(pts, w, tex, y, par, closed) {
+let TEX = null;
+function roadStrip(pts, w, tex, y, par, closed, roads) {
   const pos = [], uv = [], idx = []; let d = 0; const n = pts.length;
   for (let i = 0; i < n; i++) {
     const p = pts[i], a = pts[closed ? (i - 1 + n) % n : Math.max(0, i - 1)], b = pts[closed ? (i + 1) % n : Math.min(n - 1, i + 1)];
@@ -28,106 +63,199 @@ function roadStrip(pts, w, tex, y, par, closed) {
     if (i > 0) d += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]);
     pos.push(p[0] + nx * w / 2, y, p[1] + nz * w / 2, p[0] - nx * w / 2, y, p[1] - nz * w / 2); uv.push(0, d / w, 1, d / w);
     if (i > 0) { const k = (i - 1) * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
-    if (i > 0 || closed) { const q = closed && i === 0 ? pts[n - 1] : pts[i - 1]; ROADS.push({ ax: q[0], az: q[1], bx: p[0], bz: p[1], w }); }
+    if (i > 0 || closed) { const q = closed && i === 0 ? pts[n - 1] : pts[i - 1]; roads.push({ ax: q[0], az: q[1], bx: p[0], bz: p[1], w }); }
   }
   if (closed) { const k = (n - 1) * 2; pos.push(pos[0], pos[1], pos[2], pos[3], pos[4], pos[5]); d += Math.hypot(pts[0][0] - pts[n - 1][0], pts[0][1] - pts[n - 1][1]); uv.push(0, d / w, 1, d / w); idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
   const m = new T.Mesh(g, new T.MeshLambertMaterial({ map: tex, side: T.DoubleSide })); par.add(m); return m;
 }
+
+// ---------- consultas ----------
 function onRoad(x, z) {
-  for (const p of PAVED) if (x > p[0] && x < p[2] && z > p[1] && z < p[3]) return true;
-  for (const r of ROADS) { const dx = r.bx - r.ax, dz = r.bz - r.az, l2 = dx * dx + dz * dz; let u = l2 ? ((x - r.ax) * dx + (z - r.az) * dz) / l2 : 0; u = cl(u, 0, 1); if (Math.hypot(x - r.ax - dx * u, z - r.az - dz * u) < r.w / 2 + .5) return true; }
+  if (Math.abs(x) < ROAD_HW + .5) return true;
+  const C = CHUNKS.get(chunkOf(z)); if (!C) return false;
+  for (const p of C.paved) if (x > p[0] && x < p[2] && z > p[1] && z < p[3]) return true;
+  for (const r of C.roads) { const dx = r.bx - r.ax, dz = r.bz - r.az, l2 = dx * dx + dz * dz; let u = l2 ? ((x - r.ax) * dx + (z - r.az) * dz) / l2 : 0; u = cl(u, 0, 1); if (Math.hypot(x - r.ax - dx * u, z - r.az - dz * u) < r.w / 2 + .5) return true; }
   return false;
 }
-function sign3(txt, bg, fg, x, y, z, ry, w, par) { w = w || 4; box(.15, y, .15, 0x777777, x, y / 2, z, par); label(txt, bg, fg, w, w / 3.2, x, y + w / 6.4, z + .02, ry, par); label(txt, bg, fg, w, w / 3.2, x, y + w / 6.4, z - .02, (ry || 0) + Math.PI, par); }
+// listas de colisão/interação dos trechos em volta de z
+function colsNear(z) { const k = chunkOf(z), out = []; for (let i = k - 1; i <= k + 1; i++) { const C = CHUNKS.get(i); if (C) out.push(C.cols); } return out; }
+function interNear(z) { const k = chunkOf(z), out = []; for (let i = k - 1; i <= k + 1; i++) { const C = CHUNKS.get(i); if (C) out.push(...C.inter); } return out; }
+function radarsNear(z) { const k = chunkOf(z), out = []; for (let i = k - 1; i <= k + 1; i++) out.push(...chunkInfo(i).radars); return out; }
+
+// ---------- montagem de um trecho ----------
+function sign3(txt, bg, fg, x, y, z, ry, w, par, back) {
+  w = w || 4; box(.15, y, .15, 0x777777, x, y / 2, z, par);
+  label(txt, bg, fg, w, w / 3.2, x, y + w / 6.4, z + .02, ry, par); label(back || txt, bg, fg, w, w / 3.2, x, y + w / 6.4, z - .02, (ry || 0) + Math.PI, par);
+}
+function buildChunk(k) {
+  const I = chunkInfo(k), G = new T.Group(), C = { k, g: G, cols: [], paved: [], roads: [], inter: [], lamps: [] }, s = I.s, zc = I.zc;
+  const r = srand(WSEED * 31 + k * 977 + 3), X = u => s * u, Z = v => zc + v;
+  const solid = (x, z, hw, hl) => C.cols.push({ x, z, hw, hl });
+  const inter = (mesh, t, extra) => { mesh.traverse(o => o.userData = { t, ...(extra || {}) }); C.inter.push(mesh); return mesh; };
+  const pavedU = (u0, u1, v0, v1, col) => { const R = urect(I, u0, u1, v0, v1); C.paved.push(R); const p = new T.Mesh(new T.PlaneGeometry(R[2] - R[0], R[3] - R[1]), mat(col || 0x55585c)); p.rotation.x = -Math.PI / 2; p.position.set((R[0] + R[2]) / 2, .03, (R[1] + R[3]) / 2); G.add(p); };
+  const bldU = (u0, u1, v0, v1, h, col) => { const x = X((u0 + u1) / 2), z = Z((v0 + v1) / 2), w = u1 - u0, l = v1 - v0; box(w, h, l, col, x, h / 2, z, G); solid(x, z, w / 2, l / 2); };
+  // galpão aberto para a estrada (frente em u0)
+  const shedU = (u0, u1, v0, v1, h, col) => {
+    const xm = X((u0 + u1) / 2), w = u1 - u0, l = v1 - v0; box(w, .3, l, col, xm, h, Z((v0 + v1) / 2), G);
+    box(.3, h, l, col, X(u1), h / 2, Z((v0 + v1) / 2), G); solid(X(u1), Z((v0 + v1) / 2), .3, l / 2);
+    [v0, v1].forEach(v => { box(w, h, .3, col, xm, h / 2, Z(v), G); solid(xm, Z(v), w / 2, .3); });
+    box(.3, 1.2, l, 0xffb020, X(u0), h - .6, Z((v0 + v1) / 2), G);
+  };
+  const faceRoad = -s * Math.PI / 2;   // rotação y de algo virado para a estrada
+  const lbl = (txt, bg, fg, w, h, u, y, v) => label(txt, bg, fg, w, h, X(u) - s * .17, y, Z(v), faceRoad, G);
+  const lamp = (u, v) => { C.lamps.push([X(u), Z(v)]); box(.15, 6, .15, 0x666666, X(u), 3, Z(v), G); box(.6, .15, .3, 0xfff2c0, X(u), 6, Z(v), G); };
+  // estrada e acostamento
+  { const sh = new T.Mesh(new T.PlaneGeometry(22, CH), mat(0x6e6a60)); sh.rotation.x = -Math.PI / 2; sh.position.set(0, .01, zc); G.add(sh);
+    const t = TEX.hw.clone(); t.needsUpdate = true; t.repeat.set(1, CH / 14); const rd = new T.Mesh(new T.PlaneGeometry(14, CH), new T.MeshLambertMaterial({ map: t })); rd.rotation.x = -Math.PI / 2; rd.position.set(0, .02, zc); G.add(rd);
+    for (let v = -CH / 2; v < CH / 2; v += 50) [-1, 1].forEach(sd => box(.12, .8, .12, 0xeeeeee, sd * 10.5, .4, zc + v, G)); }
+  const L = I.L;
+  if (L.lot) pavedU(L.lot[0], L.lot[1], L.lot[2], L.lot[3]);
+  if (L.sign) sign3(t(L.sign), '#1b5fb8', '#ffd000', X(10.8), 6, Z(L.lot[2] - 3), 0, 4.5, G);
+  switch (I.type) {
+    case 'garagem': {
+      shedU(26, 46, -11, 11, 5, 0xb8a890); lbl(t('spot_garagem'), '#333', '#ffb020', 8, 1, 26, 4.4, 0);
+      inter(box(.8, 1.2, .6, 0x2e6fd0, X(44.5), .6, Z(9), G), 'charger'); solid(X(44.5), Z(9), .4, .3);
+      inter(box(.5, 1, .5, 0x9aa3b2, X(44.5), .5, Z(-9), G), 'tap'); solid(X(44.5), Z(-9), .25, .25);
+      box(1, 1, 3, 0x6b4a2a, X(45), .5, Z(4), G); solid(X(45), Z(4), .5, 1.5); lamp(20, 0); break;
+    }
+    case 'posto': {
+      [[18, -12], [36, -12], [18, 12], [36, 12]].forEach(([u, v]) => { box(.5, 5.4, .5, 0xdddddd, X(u), 2.7, Z(v), G); solid(X(u), Z(v), .3, .3); });
+      box(19, .5, 25, 0xdd2222, X(27), 5.6, Z(0), G); box(19.2, .12, 25.2, 0xffffff, X(27), 5.3, Z(0), G);
+      [[22, -5, 'gasolina'], [22, 5, 'gasolina'], [31, -5, 'diesel'], [31, 5, 'charger']].forEach(([u, v, ft]) => {
+        const p = new T.Group(); p.position.set(X(u), 0, Z(v)); p.rotation.y = faceRoad; G.add(p);
+        const c = ft === 'charger' ? 0x2e6fd0 : ft === 'diesel' ? 0x3a8a3a : 0xdd2222;
+        box(.8, 1.6, .6, 0xe8e8e8, 0, .8, 0, p); box(.82, .3, .62, c, 0, 1.45, 0, p); box(.5, .3, .05, 0x0a2030, 0, 1.15, -.31, p);
+        label(ft === 'charger' ? '⚡' : ft === 'diesel' ? 'DIESEL' : 'GASOLINA', '#111', '#fff', .7, .18, 0, 1.75, -.32, Math.PI, p);
+        if (ft === 'charger') inter(p, 'charger'); else inter(p, 'pump', { ft }); solid(X(u), Z(v), .45, .45); });
+      bldU(46, 60, -12, 12, 4, 0xece4d4); lbl(t('store'), '#1b5fb8', '#fff', 6, 1, 46, 3.4, 0);
+      const w = box(.4, 1.1, 3, 0x8a5a2b, X(45.6), .55, Z(0), G); inter(w, 'shop', { f: 'posto', d: [X(43.5), Z(3)] });
+      inter(box(.5, 1, .5, 0x9aa3b2, X(45.6), .5, Z(-8), G), 'tap'); lamp(27, -16); lamp(27, 16); break;
+    }
+    case 'mec': {
+      shedU(42, 68, -16, 16, 6.5, 0x8892a0); lbl(t('spot_mec'), '#1b5fb8', '#ffd000', 10, 1.3, 42, 5.8, 0);
+      const ct = box(1.2, 1.1, 4, 0x6b4a2a, X(64), .55, Z(-10), G); inter(ct, 'shop', { f: 'all', d: [X(61), Z(-10)] }); solid(X(64), Z(-10), .6, 2); label(t('parts'), '#222', '#ffb020', 2.4, .6, X(64) - s * .62, 1.5, Z(-10), faceRoad, G);
+      const sb = box(1.2, 1.1, 3, 0x2e8b57, X(64), .55, Z(10), G); inter(sb, 'sell'); solid(X(64), Z(10), .6, 1.5); label(t('sellLbl'), '#2e8b57', '#fff', 2, .5, X(64) - s * .62, 1.5, Z(10), faceRoad, G);
+      const pm = new T.Group(); pm.position.set(X(50), 0, Z(-14.6)); G.add(pm); box(2.4, 2, .8, 0xc83030, 0, 1, 0, pm); box(1.6, .5, .05, 0x0a2030, 0, 1.5, .42, pm); label(t('paintLbl'), '#c83030', '#fff', 2, .4, 0, 2.2, .42, 0, pm); inter(pm, 'paint'); solid(X(50), Z(-14.6), 1.2, .4);
+      inter(box(.8, 1.2, .6, 0x2e6fd0, X(50), .6, Z(15), G), 'charger'); solid(X(50), Z(15), .4, .3);
+      inter(box(.5, 1, .5, 0x9aa3b2, X(67), .5, Z(0), G), 'tap');
+      for (let i = 0; i < 4; i++) { const tr = new T.Mesh(new T.TorusGeometry(.35, .15, 8, 14), mat(0x111111)); tr.rotation.x = Math.PI / 2; tr.position.set(X(66.5), .2 + i * .3, Z(13)); G.add(tr); }
+      lamp(30, 0); lamp(55, 0); break;
+    }
+    case 'rest': {
+      bldU(36, 54, -11, 11, 4.5, 0xf3e3c3); box(18.4, .8, 22.4, 0xc0392b, X(45), 4.6, Z(0), G); lbl(t('spot_rest'), '#c0392b', '#fff', 10, 1.4, 36, 3.6, 0);
+      inter(box(.3, 1.1, 3, 0x8a5a2b, X(35.7), .55, Z(0), G), 'food'); lamp(24, 0); break;
+    }
+    case 'hotel': {
+      bldU(42, 62, -22, 22, 12, 0xd8cbb0); box(20.6, .6, 44.6, 0x7a5030, X(52), 12.2, Z(0), G);
+      const wc = document.createElement('canvas'); wc.width = 512; wc.height = 128; const g = wc.getContext('2d'); g.fillStyle = '#d8cbb0'; g.fillRect(0, 0, 512, 128); g.fillStyle = '#5a7aa0'; for (let i = 0; i < 14; i++) for (let j = 0; j < 3; j++) g.fillRect(8 + i * 36, 10 + j * 40, 18, 24);
+      const fm = new T.Mesh(new T.PlaneGeometry(44, 11), new T.MeshLambertMaterial({ map: new T.CanvasTexture(wc) })); fm.position.set(X(41.95), 6.6, Z(0)); fm.rotation.y = faceRoad; G.add(fm);
+      lbl(t('spot_hotel') + ' ESTRADA', '#1a1a3a', '#ffd34d', 14, 2, 41.8, 13.6, 0);
+      inter(box(.8, 1.1, 3, 0x7a5030, X(41.4), .55, Z(0), G), 'hotel'); lamp(26, 0); break;
+    }
+    case 'pista': {
+      pavedU(9, 60, -6, 6);
+      const ov = [], P = (u, v) => [X(u), Z(v)];
+      for (let i = 0; i <= 16; i++) ov.push(P(60, 80 - i * 10));
+      for (let i = 1; i < 20; i++) { const a = Math.PI - i / 20 * Math.PI; ov.push(P(110 + Math.cos(a) * 50, -80 - Math.sin(a) * 50)); }
+      for (let i = 0; i <= 16; i++) ov.push(P(160, -80 + i * 10));
+      for (let i = 1; i < 20; i++) { const a = -i / 20 * Math.PI; ov.push(P(110 + Math.cos(a) * 50, 80 - Math.sin(a) * 50)); }
+      roadStrip(ov, 14, TEX.track, .035, G, true, C.roads);
+      { const c = document.createElement('canvas'); c.width = 64; c.height = 16; const g = c.getContext('2d'); for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#111' : '#fff'; g.fillRect(i * 4, j * 4, 4, 4); }
+        const m = new T.Mesh(new T.PlaneGeometry(14, 2), new T.MeshBasicMaterial({ map: new T.CanvasTexture(c) })); m.rotation.x = -Math.PI / 2; m.rotation.z = Math.PI / 2; m.position.set(X(60), .05, Z(0)); G.add(m); }
+      for (let i = 0; i < 5; i++) box(2.2, 1 + i * .9, 90, 0x9aa3b2, X(172 + i * 2.2), (1 + i * .9) / 2, Z(0), G); solid(X(176), Z(0), 6, 45);
+      [-1, 1].forEach(sd => { box(1, 7, 1, 0xdddddd, X(60), 3.5, Z(sd * 7.5), G); solid(X(60), Z(sd * 7.5), .5, .5); });
+      const gt = box(1, 1.6, 15, 0x111111, X(60), 7.3, Z(0), G); label(t('spot_pista'), '#111', '#ffd34d', 12, 1.4, X(60) - s * .55, 7.3, Z(0), faceRoad, G);
+      lamp(30, 26); lamp(110, 0); break;
+    }
+  }
+  // radar
+  for (const rd of I.radars) {
+    const g = new T.Group(); g.position.set(rd.x, 0, rd.z); G.add(g); box(.18, 4.2, .18, 0x777777, 0, 2.1, 0, g); box(.5, .5, .7, 0xd8d8d8, -rd.s * .2, 4.2, 0, g);
+    box(.12, .12, .06, 0x111111, -rd.s * .2, 4.2, -.38, g); box(.12, .12, .06, 0x111111, -rd.s * .2, 4.2, .38, g);
+    box(.7, 1.4, .5, 0x3a4a5a, 0, .7, 0, g); solid(rd.x, rd.z, .4, .3);
+    label('📸 80', '#fff', '#c00', .9, .5, rd.x, 3.3, rd.z + .1, 0, G); label('📸 80', '#fff', '#c00', .9, .5, rd.x, 3.3, rd.z - .1, Math.PI, G);
+  }
+  // região de animais: placas nas pontas (frente para quem entra, verso para quem sai)
+  if (I.anim) {
+    const nIn = t('animIn'), nOut = t('animOut');
+    if (!chunkInfo(k + 1).anim) [-1, 1].forEach(sd => sign3(nIn, '#ffd000', '#111', sd * 11, 2.6, (k + 1) * CH - 2, 0, 3.6, G, nOut));
+    if (!chunkInfo(k - 1).anim) [-1, 1].forEach(sd => sign3(nOut, '#ffd000', '#111', sd * 11, 2.6, k * CH + 2, 0, 3.6, G, nIn));
+  }
+  // árvores (fora da estrada, dos pátios e da pista)
+  const avoid = []; if (L.lot) avoid.push(urect(I, L.lot[0] - 4, L.lot[1] + 4, L.lot[2] - 4, L.lot[3] + 4));
+  if (I.type === 'pista') avoid.push(urect(I, 5, 185, -140, 140));
+  for (const sp of I.spots) avoid.push([sp[0] - 6, sp[1] - 6, sp[0] + 6, sp[1] + 6]);
+  { const N = 170, tr = new T.InstancedMesh(CY(.18, .25, 2.4, 6), mat(0x6b4a2a), N), cr = new T.InstancedMesh(new T.IcosahedronGeometry(1.6, 0), mat(0x3d7a35), N), d = new T.Object3D(); let n = 0;
+    for (let q = 0; q < 600 && n < N; q++) { const x = (r() - .5) * 520, z = k * CH + r() * CH; if (Math.abs(x) < 14 || avoid.some(a => x > a[0] && x < a[2] && z > a[1] && z < a[3])) continue; const sc = .8 + r() * .8;
+      d.position.set(x, 1.2 * sc, z); d.scale.set(sc, sc, sc); d.updateMatrix(); tr.setMatrixAt(n, d.matrix); d.position.y = 3.2 * sc; d.updateMatrix(); cr.setMatrixAt(n, d.matrix); solid(x, z, .3, .3); n++; }
+    tr.count = cr.count = n; G.add(tr, cr); }
+  S.add(G); CHUNKS.set(k, C); return C;
+}
+function dropChunk(k) {
+  const C = CHUNKS.get(k); if (!C) return; S.remove(C.g);
+  C.g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.map && !Object.values(TXC).includes(o.material.map) && o.material.map !== TEX.track) o.material.map.dispose(); });
+  CHUNKS.delete(k);
+}
+// mantém montados os trechos perto da câmera
+function updChunks(z, rad) {
+  const kc = chunkOf(z);
+  for (let k = kc - rad; k <= kc + rad; k++) if (!CHUNKS.has(k)) buildChunk(k);
+  for (const k of [...CHUNKS.keys()]) if (Math.abs(k - kc) > rad + 1) dropChunk(k);
+  ground.position.set(cam.position.x, -.06, cam.position.z);
+  // postes acesos: os mais perto da câmera
+  const L = []; for (const C of CHUNKS.values()) L.push(...C.lamps);
+  L.sort((a, b) => Math.hypot(a[0] - cam.position.x, a[1] - cam.position.z) - Math.hypot(b[0] - cam.position.x, b[1] - cam.position.z));
+  lampPool.forEach((l, i) => { const p = L[i]; if (p) l.position.set(p[0], 5.6, p[1]); else l.position.set(0, -50, 0); });
+}
+function resetWorld(seed) { for (const k of [...CHUNKS.keys()]) dropChunk(k); INFO.clear(); WSEED = seed; }
 
 function buildWorld(scene) {
-  S = scene; const R = new T.Group(); S.add(R); const rr = srand(1234);
+  S = scene; TEX = { hw: roadTex('hw'), track: roadTex('track') };
   hemi = new T.HemisphereLight(0xffffff, 0x667755, 1.0); S.add(hemi); sun = new T.DirectionalLight(0xffffff, .75); sun.position.set(80, 150, 60); S.add(sun);
-  const gr = new T.Mesh(new T.PlaneGeometry(2000, 2000), mat(0x5f9c4b)); gr.rotation.x = -Math.PI / 2; R.add(gr);
-  // estradas
-  const hw = roadTex('hw'), rd = roadTex('rd'), tk = roadTex('track');
-  roadStrip([[0, 760], [0, -760]], 14, hw, .02, R);
-  roadStrip([[-760, 0], [760, 0]], 11, rd, .025, R);
-  roadStrip([[450, -5], [450, -172]], 10, rd, .028, R);
-  const ov = []; for (let i = 0; i <= 20; i++) ov.push([370, -250 - i * 13]);
-  for (let i = 1; i < 24; i++) { const a = Math.PI + i / 24 * Math.PI; ov.push([450 + Math.cos(a) * 80, -510 - Math.sin(a) * 80 * -1]); }
-  for (let i = 0; i <= 20; i++) ov.push([530, -510 + i * 13]);
-  for (let i = 1; i < 24; i++) { const a = i / 24 * Math.PI; ov.push([450 + Math.cos(a) * 80, -250 + Math.sin(a) * 80]); }
-  roadStrip(ov, 14, tk, .03, R, true);
-  // linha de largada
-  { const c = document.createElement('canvas'); c.width = 64; c.height = 16; const g = c.getContext('2d'); for (let i = 0; i < 16; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#111' : '#fff'; g.fillRect(i * 4, j * 4, 4, 4); }
-    const m = new T.Mesh(new T.PlaneGeometry(14, 2), new T.MeshBasicMaterial({ map: new T.CanvasTexture(c) })); m.rotation.x = -Math.PI / 2; m.position.set(370, .05, -380); R.add(m); }
-
-  // ---- POSTO (gasolina)
-  paved(7, 236, 52, 285, 0x5a5d61, R);
-  [[16, 252], [28, 252], [16, 268], [28, 268]].forEach(([x, z]) => { box(.5, 5.4, .5, 0xdddddd, x, 2.7, z, R); solid(x, z, .3, .3); });
-  box(16, .5, 20, 0xdd2222, 22, 5.6, 260, R); box(16.2, .12, 20.2, 0xffffff, 22, 5.3, 260, R);
-  label(t('spot_posto'), '#d22', '#fff', 7, 1.1, 22, 5.6, 270.15, 0, R);
-  [[19, 256], [19, 264], [25, 256], [25, 264]].forEach(([x, z]) => { const p = new T.Group(); p.position.set(x, 0, z); R.add(p); box(.8, 1.6, .6, 0xe8e8e8, 0, .8, 0, p); box(.82, .3, .62, 0xdd2222, 0, 1.45, 0, p); box(.5, .3, .05, 0x0a2030, 0, 1.15, -.31, p); inter(p, 'pump'); solid(x, z, .45, .35); });
-  bld(43, 260, 10, 4, 16, 0xece4d4, R); label('LOJA 24h', '#1b5fb8', '#fff', 6, 1, 37.9, 3.4, 260, -Math.PI / 2, R);
-  sign3(t('spot_posto'), '#d22', '#fff', 9.5, 6, 290, 0, 4, R);
-  // ---- MECÂNICA
-  paved(7, 150, 60, 236, 0x55585c, R);
-  { const x0 = 40, x1 = 58, z0 = 158, z1 = 186, h = 6; box(x1 - x0, .3, z1 - z0, 0x8892a0, (x0 + x1) / 2, h, (z0 + z1) / 2, R);
-    box(.3, h, z1 - z0, 0x8892a0, x1, h / 2, (z0 + z1) / 2, R); solid(x1, (z0 + z1) / 2, .3, (z1 - z0) / 2);
-    [z0, z1].forEach(z => { box(x1 - x0, h, .3, 0x8892a0, (x0 + x1) / 2, h / 2, z, R); solid((x0 + x1) / 2, z, (x1 - x0) / 2, .3); });
-    box(.3, 1.4, z1 - z0, 0xffb020, x0, h - .7, (z0 + z1) / 2, R);
-    label(t('spot_mec'), '#1b5fb8', '#ffd000', 10, 1.3, x0 - .17, h - .7, (z0 + z1) / 2, -Math.PI / 2, R);
-    const ct = box(1.2, 1.1, 4, 0x6b4a2a, 52, .55, 166, R); inter(ct, 'shop'); solid(52, 166, .6, 2); label('PEÇAS', '#222', '#ffb020', 2.4, .6, 51.35, 1.5, 166, -Math.PI / 2, R);
-    const bc = box(1.2, 1, 3, 0x3a4a5a, 52, .5, 178, R); box(1, .1, 2.6, 0x999999, 52, 1.05, 178, R); inter(bc, 'bench'); solid(52, 178, .6, 1.5); label('BANCADA', '#222', '#9fd', 2.4, .6, 51.35, 1.6, 178, -Math.PI / 2, R);
-    const sb = new T.Group(); sb.position.set(44, 0, 192); R.add(sb); box(2.4, 1.2, 1.6, 0x2e8b57, 0, .6, 0, sb); label('VENDA', '#2e8b57', '#fff', 2, .5, 0, 1.5, -.82, Math.PI, sb); inter(sb, 'sell'); solid(44, 192, 1.2, .8);
-    for (let i = 0; i < 4; i++) { const tr = new T.Mesh(new T.TorusGeometry(.35, .15, 8, 14), mat(0x111111)); tr.rotation.x = Math.PI / 2; tr.position.set(56, .2 + i * .3, 182); R.add(tr); }
-    sign3(t('spot_mec'), '#1b5fb8', '#ffd000', 9.5, 6, 232, 0, 4, R); }
-  // ---- RESTAURANTE
-  paved(-7, -235, -50, -165, 0x55585c, R);
-  { bld(-43, -200, 14, 4.5, 24, 0xf3e3c3, R); box(14.4, .8, 24.4, 0xc0392b, -43, 4.6, -200, R);
-    label(t('spot_rest'), '#c0392b', '#fff', 10, 1.4, -35.7, 3.6, -200, Math.PI / 2, R);
-    const w = box(.3, 1.1, 3, 0x8a5a2b, -35.7, .55, -200, R); inter(w, 'food'); box(.05, 1.4, 4, GLASS, -35.8, 2.2, -200, R);
-    [-206, -194].forEach(z => { box(1.2, .75, 1.2, 0xeeeeee, -33, .75, z, R); solid(-33, z, .6, .6); });
-    sign3(t('spot_rest'), '#c0392b', '#fff', -9.5, 6, -160, 0, 4.5, R); }
-  // ---- HOTEL
-  paved(-345, 6, -250, 46, 0x55585c, R);
-  { const H = bld(-300, 58, 52, 12, 16, 0xd8cbb0, R); box(53, .6, 17, 0x7a5030, -300, 12.2, 58, R);
-    const wc = document.createElement('canvas'); wc.width = 512; wc.height = 128; const g = wc.getContext('2d'); g.fillStyle = '#d8cbb0'; g.fillRect(0, 0, 512, 128); g.fillStyle = '#5a7aa0'; for (let i = 0; i < 16; i++) for (let j = 0; j < 3; j++) g.fillRect(8 + i * 32, 10 + j * 40, 18, 24);
-    const fm = new T.Mesh(new T.PlaneGeometry(52, 11), new T.MeshLambertMaterial({ map: new T.CanvasTexture(wc) })); fm.position.set(-300, 6.6, 49.95); fm.rotation.y = Math.PI; R.add(fm);
-    label(t('spot_hotel') + ' ESTRADA', '#1a1a3a', '#ffd34d', 14, 2, -300, 13.6, 49.7, Math.PI, R);
-    box(8, .3, 4, 0x7a5030, -300, 3.5, 47.5, R); [-303.8, -296.2].forEach(x => box(.3, 3.5, .3, 0xcccccc, x, 1.75, 45.7, R));
-    const d = box(3, 1.1, .8, 0x7a5030, -300, .55, 48.6, R); inter(d, 'hotel'); solid(-300, 48.6, 1.5, .4);
-    sign3(t('spot_hotel'), '#1a1a3a', '#ffd34d', -255, 6, 8, 0, 4, R); }
-  // ---- AUTÓDROMO
-  paved(458, -30, 540, -140, 0x55585c, R);
-  { [-1, 1].forEach(s => { box(1, 7, 1, 0xdddddd, 450 + s * 6.5, 3.5, -150, R); solid(450 + s * 6.5, -150, .5, .5); });
-    box(14, 1.6, 1, 0x111111, 450, 7.3, -150, R); label(t('spot_pista'), '#111', '#ffd34d', 12, 1.4, 450, 7.3, -149.4, 0, R); label(t('spot_pista'), '#111', '#ffd34d', 12, 1.4, 450, 7.3, -150.6, Math.PI, R);
-    for (let i = 0; i < 5; i++) { box(4 + i * 0, 1 + i * .9, 90, 0x9aa3b2, 346 - i * 2.2, (1 + i * .9) / 2, -380, R); } solid(342, -380, 6, 45);
-    box(4, 8, 30, 0xe8e8e8, 540, 4, -380, R); label('BOX', '#d22', '#fff', 6, 1.5, 537.9, 6, -380, -Math.PI / 2, R); solid(540, -380, 2, 15);
-    sign3(t('spot_pista') + ' →', '#111', '#ffd34d', 456, 6, 12, 0, 4.5, R); }
-  // árvores
-  { const N = 900, tr = new T.InstancedMesh(CY(.18, .25, 2.4, 6), mat(0x6b4a2a), N), cr = new T.InstancedMesh(new T.IcosahedronGeometry(1.6, 0), mat(0x3d7a35), N), d = new T.Object3D(); let n = 0;
-    for (let k = 0; k < 6000 && n < N; k++) { const x = rr() * 1700 - 850, z = rr() * 1700 - 850; if (onRoad(x, z) || nearRoad(x, z, 9) || COLS.some(c => Math.abs(c.x - x) < c.hw + 4 && Math.abs(c.z - z) < c.hl + 4)) continue;
-      if (x > 330 && x < 560 && z > -612 && z < -148) continue; const s = .8 + rr() * .8;
-      d.position.set(x, 1.2 * s, z); d.scale.set(s, s, s); d.updateMatrix(); tr.setMatrixAt(n, d.matrix); d.position.y = 3.2 * s; d.updateMatrix(); cr.setMatrixAt(n, d.matrix); solid(x, z, .3, .3); n++; }
-    tr.count = cr.count = n; R.add(tr, cr); }
-  // postes de luz (noite) no posto e mecânica
-  [[22, 260], [30, 200], [-28, -200], [-300, 30], [490, -85]].forEach(([x, z]) => { const l = new T.PointLight(0xffe2b0, 0, 40); l.position.set(x, 5, z); S.add(l); nightLights.push(l); });
-
-  // estacionamentos: [x, z, h]
-  LOTS.push({ k: 'mec', spots: [[24, 196, -Math.PI / 2], [24, 200.5, -Math.PI / 2], [24, 205, -Math.PI / 2], [24, 209.5, -Math.PI / 2], [24, 214, -Math.PI / 2]], models: ['uno', 'gol', 'celta', 'kombo', 'robin'], area: [9, 190, 36, 228] });
-  LOTS.push({ k: 'rest', spots: [[-20, -222, Math.PI / 2], [-20, -217, Math.PI / 2], [-20, -212, Math.PI / 2], [-20, -207, Math.PI / 2]], models: ['sivik', 'paliu', 'multiplo', 'pilula'], area: [-34, -232, -9, -168] });
-  LOTS.push({ k: 'hotel', spots: [[-325, 28, 0], [-318, 28, 0], [-311, 28, 0], [-275, 30, Math.PI / 2]], models: ['hylux', 'mustango', 'besouro', 'escania'], area: [-343, 10, -252, 44] });
-  LOTS.push({ k: 'pista', spots: [[470, -60, Math.PI], [476, -60, Math.PI], [482, -60, Math.PI], [488, -60, Math.PI], [494, -60, Math.PI]], models: ['kaiju', 'supro', 'furacao', 'cavallo', 'gol'], area: [460, -40, 538, -136] });
-  // vagas pintadas
-  LOTS.forEach(L => L.spots.forEach(([x, z, h]) => { const m = MODELS[L.models[L.spots.findIndex(s => s[0] === x && s[1] === z)]]; const len = (m ? m.L : 5) + .6, wd = (m ? m.W : 2) + .8;
-    const lg = new T.Group(); lg.position.set(x, .045, z); lg.rotation.y = -h; R.add(lg);[-1, 1].forEach(s => { const ln = new T.Mesh(new T.PlaneGeometry(.12, len), mat(0xeeeeee)); ln.rotation.x = -Math.PI / 2; ln.position.x = s * wd / 2; lg.add(ln); }); }));
+  ground = new T.Mesh(new T.PlaneGeometry(4000, 4000), new T.MeshLambertMaterial({ color: 0x5f9c4b, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 })); ground.rotation.x = -Math.PI / 2; S.add(ground);
+  for (let i = 0; i < LAMP_N; i++) { const l = new T.PointLight(0xffe2b0, 0, 40); S.add(l); lampPool.push(l); }
+  // estrelas
+  const N = 3500, pos = new Float32Array(N * 3), col = new Float32Array(N * 3), rr = srand(99);
+  for (let i = 0; i < N; i++) { const u = rr() * 2 - 1, a = rr() * Math.PI * 2, y = Math.abs(u) * .97 + .03, rad = Math.sqrt(1 - y * y), R = 1200;
+    pos.set([Math.cos(a) * rad * R, y * R, Math.sin(a) * rad * R], i * 3); const b = .5 + rr() * .5, tint = rr(); col.set([b * (tint < .15 ? .8 : 1), b * (tint < .15 ? .85 : 1), b * (tint > .9 ? .75 : 1)], i * 3); }
+  const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(pos, 3)); sg.setAttribute('color', new T.BufferAttribute(col, 3));
+  STARS = new T.Points(sg, new T.PointsMaterial({ size: 2.2, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, fog: false, depthWrite: false })); STARS.renderOrder = -1; S.add(STARS);
 }
-function nearRoad(x, z, m) { for (const r of ROADS) { const dx = r.bx - r.ax, dz = r.bz - r.az, l2 = dx * dx + dz * dz; let u = l2 ? ((x - r.ax) * dx + (z - r.az) * dz) / l2 : 0; u = cl(u, 0, 1); if (Math.hypot(x - r.ax - dx * u, z - r.az - dz * u) < r.w / 2 + m) return true; } return false; }
+
+// ---------- OVNI (só visual, cada um vê o seu) ----------
+function makeUfo() {
+  const g = new T.Group(), body = new T.Mesh(new T.CylinderGeometry(3, 7, 1.6, 24), new T.MeshPhongMaterial({ color: 0x9aa3b2, shininess: 80 })); g.add(body);
+  const dome = new T.Mesh(new T.SphereGeometry(2.6, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), new T.MeshPhongMaterial({ color: 0x7cff5a, transparent: true, opacity: .55, emissive: 0x1a5a10 })); dome.position.y = .8; g.add(dome);
+  const lights = []; for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2, l = new T.Mesh(new T.SphereGeometry(.35, 6, 4), new T.MeshBasicMaterial({ color: 0xffffff })); l.position.set(Math.cos(a) * 6.4, -.3, Math.sin(a) * 6.4); g.add(l); lights.push(l); }
+  const beam = new T.Mesh(new T.CylinderGeometry(1.5, 14, 1, 20, 1, true), new T.MeshBasicMaterial({ color: 0xb0ffb0, transparent: true, opacity: .16, side: T.DoubleSide, depthWrite: false, fog: false })); beam.visible = false; g.add(beam);
+  g.traverse(o => { if (o.material) o.material.fog = false; });
+  g.userData = { lights, beam }; return g;
+}
+function skyUpdate(dt, day) {
+  STARS.position.copy(cam.position); STARS.material.opacity = cl(1 - day * 1.6, 0, 1) * .95; STARS.rotation.y += dt * .002;
+  ufoT -= dt;
+  if (!UFO && ufoT <= 0) {
+    ufoT = (day < .3 ? rnd(35, 80) : rnd(150, 300)); const a = rnd(0, Math.PI * 2), D = 900, h = rnd(140, 260), g = makeUfo();
+    const p0 = new T.Vector3(cam.position.x + Math.cos(a) * D, h, cam.position.z + Math.sin(a) * D), p1 = new T.Vector3(cam.position.x - Math.cos(a + rnd(-.6, .6)) * D, h + rnd(-60, 60), cam.position.z - Math.sin(a + rnd(-.6, .6)) * D);
+    g.position.copy(p0); S.add(g); UFO = { g, p0, p1, t: 0, dur: rnd(14, 26), hover: Math.random() < .5 ? rnd(.35, .6) : -1, ht: 0 };
+  }
+  if (UFO) {
+    const u = UFO, d = u.g.userData; let k = u.t / u.dur;
+    if (u.hover > 0 && k >= u.hover && u.ht < 4) { u.ht += dt; d.beam.visible = true; d.beam.scale.y = u.g.position.y; d.beam.position.y = -u.g.position.y / 2; } else { u.t += dt; d.beam.visible = false; }
+    k = u.t / u.dur; u.g.position.lerpVectors(u.p0, u.p1, k); u.g.position.y += Math.sin(u.t * 2) * 2; u.g.rotation.y += dt * 1.5;
+    d.lights.forEach((l, i) => l.material.color.setHSL(((u.t * .6 + i / 10) % 1), 1, .6));
+    if (k >= 1) { S.remove(u.g); u.g.traverse(o => o.geometry && o.geometry.dispose()); UFO = null; }
+  }
+}
 
 // Hora do dia 0..1 (0.5 = meio-dia)
 function setDayTime(tod) {
   const s = Math.sin((tod - .25) * Math.PI * 2), day = cl(s * 1.6 + .35, 0, 1);
-  const sky = new T.Color(0x0b1020).lerp(new T.Color(0x9ccfff), day); if (s < .2 && s > -.25) sky.lerp(new T.Color(0xff9a5a), .35 * (1 - Math.abs(s - 0) / .25) * (day > .05 ? 1 : 0));
-  S.background = sky; S.fog = S.fog || new T.Fog(0, 200, 900); S.fog.color.copy(sky); S.fog.near = 120 + day * 150; S.fog.far = 420 + day * 600;
-  hemi.intensity = .18 + day * .85; sun.intensity = day * .75; sun.position.set(Math.cos(tod * Math.PI * 2) * 150, 40 + Math.max(0, s) * 150, 60);
-  nightLights.forEach(l => l.intensity = day < .4 ? 1.4 : 0);
+  const sky = new T.Color(0x05081a).lerp(new T.Color(0x9ccfff), day); if (s < .2 && s > -.25) sky.lerp(new T.Color(0xff9a5a), .35 * (1 - Math.abs(s - 0) / .25) * (day > .05 ? 1 : 0));
+  const far = [500, 800, 1100][OPT.view] || 800;
+  S.background = sky; S.fog = S.fog || new T.Fog(0, 200, 900); S.fog.color.copy(sky); S.fog.near = far * .2 + day * far * .2; S.fog.far = far * .55 + day * far * .5;
+  hemi.intensity = .16 + day * .87; sun.intensity = day * .75; sun.position.set(cam.position.x + Math.cos(tod * Math.PI * 2) * 150, 40 + Math.max(0, s) * 150, cam.position.z + 60);
+  lampPool.forEach(l => l.intensity = day < .4 ? 1.4 : 0);
   return day;
 }

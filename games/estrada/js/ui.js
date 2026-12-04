@@ -2,11 +2,12 @@
 const $ = id => document.getElementById(id);
 let toastT;
 function toast(s) { const e = $('toast'); e.textContent = s; e.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => e.style.opacity = 0, 2600); }
+function flash() { const f = $('flash'); f.style.transition = 'none'; f.style.opacity = .85; setTimeout(() => { f.style.transition = 'opacity .6s'; f.style.opacity = 0; }, 60); }
 function fade() { const f = $('fade'); f.style.transition = 'none'; f.style.opacity = 1; setTimeout(() => { f.style.transition = 'opacity 1.5s'; f.style.opacity = 0; }, 400); }
 const money$ = v => t('money', Math.round(v).toLocaleString(LANG === 'pt' ? 'pt-BR' : 'en-US'));
 const escapeH = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const hexCol = c => '#' + ((c | 0) >>> 0 & 0xffffff).toString(16).padStart(6, '0');
-const uiOpen = () => shopOpen || roomOpen || modalOpen;
+const uiOpen = () => shopOpen || roomOpen || modalOpen || paintOpen || optOpen;
 
 // ---------- chat ----------
 const CHAT = [];
@@ -45,21 +46,75 @@ function hostRoomModal() {
 function closeModal() { modalOpen = false; $('rmodal').style.display = 'none'; }
 
 // ---------- loja ----------
-let shopOpen = false;
-function openShop() {
-  shopOpen = true; document.exitPointerLock && document.exitPointerLock();
-  const cats = [...new Set(SHOP.map(s => s.cat))];
-  $('shopbody').innerHTML = cats.map(c => '<div class="gt">' + t(c) + '</div><div class="gb">' + SHOP.map((s, i) => s.cat !== c ? '' :
-    '<button data-i="' + i + '">' + escapeH(partName({ kind: s.kind, spec: { ...s.spec, fuel: s.spec.fuel || 0 }, model: 'loja', cond: 100 })) + '<small>' + money$(s.price) + (s.spec.tq ? ' · ' + s.spec.tq + ' N·m' : s.spec.grip ? ' · grip ' + s.spec.grip : '') + '</small></button>').join('') + '</div>').join('');
+let shopOpen = false, shopDrop = null;
+function openShop(filter, drop) {
+  shopOpen = true; shopDrop = drop; document.exitPointerLock && document.exitPointerLock();
+  const ok = s => filter !== 'posto' || s.cat === 'catOther' || s.kind === 'bateria';
+  const cats = [...new Set(SHOP.filter(ok).map(s => s.cat))];
+  $('shopbody').innerHTML = cats.map(c => '<div class="gt">' + t(c) + '</div><div class="gb">' + SHOP.map((s, i) => s.cat !== c || !ok(s) ? '' :
+    '<button data-i="' + i + '"><span class="ic">' + (ICON[s.kind] || '') + '</span>' + escapeH(partName({ kind: s.kind, spec: s.spec, model: 'loja' })) + '<small>' + money$(s.price) + (s.spec.tq ? ' · ' + s.spec.tq + ' N·m' : s.spec.grip ? ' · grip ' + s.spec.grip : '') + '</small></button>').join('') + '</div>').join('');
   $('shopmoney').textContent = money$(money); $('shop').style.display = 'block';
 }
 function closeShop() { shopOpen = false; $('shop').style.display = 'none'; lockPointer(); }
 
+// ---------- oficina: pintura e lataria ----------
+let paintOpen = false, paintCar = null, paintCol = null;
+const PAINT_PRICE = 200, fixPrice = c => Math.round((100 - (c.hp == null ? 100 : c.hp)) * 9);
+function openPaint(c) {
+  paintOpen = true; paintCar = c; paintCol = c.color; document.exitPointerLock && document.exitPointerLock();
+  $('ptitle').textContent = MODELS[c.model].n;
+  $('pswatch').innerHTML = CAR_COLORS.concat([0xff69b4, 0x00bcd4, 0x9acd32, 0xd4a72c, 0x5d4037, 0xffffff]).map(x => '<button data-c="' + x + '" style="background:' + hexCol(x) + '"></button>').join('');
+  $('pcustom').value = hexCol(c.color); drawPaint(); $('paint').style.display = 'block';
+}
+function drawPaint() {
+  const c = paintCar; [...$('pswatch').children].forEach(b => b.classList.toggle('on', +b.dataset.c === paintCol));
+  $('pdo').textContent = t('paintDo', PAINT_PRICE); $('pfix').textContent = t('fixDo', fixPrice(c), Math.round(c.hp == null ? 100 : c.hp)); $('pfix').disabled = fixPrice(c) < 1;
+  $('pmoney').textContent = money$(money);
+}
+function closePaint() { paintOpen = false; $('paint').style.display = 'none'; lockPointer(); }
+
+// ---------- opções ----------
+let optOpen = false;
+function openOpts() { optOpen = true; $('pause').style.display = 'none'; $('opts').style.display = 'block'; drawOpts(); }
+function closeOpts() { optOpen = false; $('opts').style.display = 'none'; saveOpts(); if (playing) lockPointer(); else $('menu').style.display = 'flex'; }
+function drawOpts() {
+  $('ovol').value = OPT.vol * 100; $('osens').value = OPT.sens * 100; $('ofov').value = OPT.fov; $('oview').value = OPT.view; $('oauto').checked = !!OPT.auto; $('oinv').checked = !!OPT.invY;
+  $('ovolv').textContent = Math.round(OPT.vol * 100) + '%'; $('osensv').textContent = OPT.sens.toFixed(2); $('ofovv').textContent = OPT.fov + '°'; $('oviewv').textContent = t('view' + OPT.view);
+}
+function saveOpts() { localStorage.setItem('estrada.opts', JSON.stringify(OPT)); applyOpts(); }
+
+// ---------- inventário ----------
+function drawInv() {
+  const pl = plOf(ME); if (!pl) return; const box = $('inv'); if (box.children.length !== INV_N) box.innerHTML = Array.from({ length: INV_N }, (_, i) => '<div class="slot"><b>' + (i + 1) + '</b><span class="ic"></span><small></small><i></i></div>').join('');
+  for (let i = 0; i < INV_N; i++) {
+    const el = box.children[i], p = pl.inv[i] && PARTS.get(pl.inv[i]), f = p && fluidOf(p);
+    el.classList.toggle('on', i === me.sel && !pl.big); el.children[1].textContent = p ? ICON[p.kind] || '•' : ''; el.children[2].textContent = p ? partName(p).split(' · ')[0] : '';
+    el.children[3].style.width = f ? f.amt / f.cap * 100 + '%' : p && p.kind === 'bateria' ? p.spec.charge / p.spec.cap * 100 + '%' : '0';
+    el.children[3].style.background = f && f.ft ? hexCol(FLUIDS[f.ft]) : '#4ade80'; el.title = p ? partName(p, true) : '';
+  }
+  const b = pl.big && PARTS.get(pl.big); $('big').textContent = b ? '✋ ' + (ICON[b.kind] || '') + ' ' + partName(b, true) : '';
+}
+
 function initUI() {
   $('shopbody').onclick = e => { const b = e.target.closest('button'); if (!b) return; const s = SHOP[+b.dataset.i]; if (money < s.price) return toast(t('noMoney'));
-    money -= s.price; act({ type: 'spawn', kind: s.kind, spec: s.spec, model: 'loja', color: PRIMER, cond: 100, pos: [SHOP_DROP.x + rnd(-.8, .4), 0, SHOP_DROP.z + rnd(-1.6, 1.6), rnd(0, 6)] });
+    money -= s.price; const d = shopDrop || [me.x, me.z]; act({ type: 'spawn', kind: s.kind, spec: s.spec, model: 'loja', pos: [d[0] + rnd(-1, 1), 0, d[1] + rnd(-1.5, 1.5), rnd(0, 6)] });
     toast(t('bought', t(s.kind))); sfx('cash', .5); $('shopmoney').textContent = money$(money); };
   $('shopclose').onclick = closeShop;
+  // oficina
+  $('pswatch').onclick = e => { const b = e.target.closest('button'); if (!b) return; paintCol = +b.dataset.c; $('pcustom').value = hexCol(paintCol); drawPaint(); };
+  $('pcustom').oninput = () => { paintCol = parseInt($('pcustom').value.slice(1), 16); drawPaint(); };
+  $('pdo').onclick = () => { if (money < PAINT_PRICE) return toast(t('noMoney')); money -= PAINT_PRICE; act({ type: 'paint', car: paintCar.id, color: paintCol }); toast(t('painted')); sfx('fuel', .4); drawPaint(); };
+  $('pfix').onclick = () => { const v = fixPrice(paintCar); if (money < v) return toast(t('noMoney')); money -= v; act({ type: 'fix', car: paintCar.id }); paintCar.hp = 100; toast(t('repaired')); sfx('ratchet', .6); drawPaint(); };
+  $('pclose').onclick = closePaint;
+  // opções
+  $('ovol').oninput = () => { OPT.vol = $('ovol').value / 100; drawOpts(); applyOpts(); };
+  $('osens').oninput = () => { OPT.sens = $('osens').value / 100; drawOpts(); };
+  $('ofov').oninput = () => { OPT.fov = +$('ofov').value; drawOpts(); applyOpts(); };
+  $('oview').oninput = () => { OPT.view = +$('oview').value; drawOpts(); };
+  $('oauto').onchange = () => { OPT.auto = $('oauto').checked ? 1 : 0; };
+  $('oinv').onchange = () => { OPT.invY = $('oinv').checked ? 1 : 0; };
+  $('olang').onclick = () => { saveOpts(); setLang(LANG === 'pt' ? 'en' : 'pt'); if (!playing) location.reload(); else { document.querySelectorAll('[data-t]').forEach(e => e.textContent = t(e.dataset.t)); drawOpts(); } };
+  $('oback').onclick = closeOpts; $('popts').onclick = openOpts; $('mopts').onclick = () => { $('menu').style.display = 'none'; openOpts(); };
   // sala
   $('roomin').onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { sayChat($('roomin').value); $('roomin').value = ''; } else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); toggleRoom(false); } };
   $('roomclose').onclick = () => toggleRoom(false);
@@ -72,10 +127,10 @@ function initUI() {
   $('mcont').style.display = localStorage.getItem('estrada.world') ? '' : 'none';
   $('mlang').onclick = () => { setLang(LANG === 'pt' ? 'en' : 'pt'); location.reload(); };
   const who = () => { myName = $('mname').value.trim().slice(0, 16) || 'Piloto'; localStorage.setItem('estrada.name', myName); myColor = +(localStorage.getItem('estrada.color') || (Math.random() * 0xffffff | 0)); localStorage.setItem('estrada.color', myColor); };
-  $('mnew').onclick = () => { who(); money = 3000; startLocal(false); };
+  $('mnew').onclick = () => { who(); money = 1500; startLocal(false); };
   $('mcont').onclick = () => { who(); startLocal(true); };
   $('mjoin').onclick = () => { who(); const code = $('mcode').value.trim(); if (!code) return; $('mstat').textContent = t('searching');
-    try { const sv = JSON.parse(localStorage.getItem('estrada.me') || '{}'); money = sv.money != null ? sv.money : 3000; } catch (e) { }
+    try { const sv = JSON.parse(localStorage.getItem('estrada.me') || '{}'); money = sv.money != null ? sv.money : 1500; } catch (e) { }
     ME = 'tmp'; joinRoom(code, myName, myColor, err => { $('mstat').textContent = t('connFail', err); }); };
   // pausa
   $('presume').onclick = () => lockPointer();
@@ -92,22 +147,28 @@ function drawPause() { $('proom').textContent = NET.mode === 'solo' ? t('openRoo
 function lockPointer() { const c = document.querySelector('canvas'); if (c && c.requestPointerLock) try { c.requestPointerLock(); } catch (e) { } }
 
 // ---------- HUD por quadro ----------
-function hudUpdate(dt, desc) {
+const bar = (id, k, col) => { const e = $(id); e.style.width = cl(k * 100, 0, 100) + '%'; if (col) e.style.background = col; };
+function hudUpdate(dt, A) {
   $('money').textContent = money$(money) + '   ' + clock(); $('roomtag').textContent = roomBadge();
   const c = me.car && CARS.get(me.car);
   $('dash').style.display = c ? 'block' : 'none';
   if (c) {
-    const s = carStats(c), vf = c.driver === ME ? (c.vf || 0) : Math.hypot(c.vx || 0, c.vz || 0), tk = s.tank, bt = s.bat;
+    const s = carStats(c), vf = c.driver === ME ? (c.vf || 0) : Math.hypot(c.vx || 0, c.vz || 0), tk = s.tank, bt = s.bat, oil = s.eng && s.eng.spec.oil, w = s.rad && s.rad.spec.fl;
     $('dsp').textContent = Math.round(Math.abs(vf) * 3.6);
-    $('dgear').textContent = c.gear > 0 ? c.gear : c.gear < 0 ? t('gearR') : t('gearN');
-    $('drpm').style.width = cl((c.rpm || 0) / s.rpmMax * 100, 0, 100) + '%'; $('drpm').style.background = (c.rpm || 0) > s.rpmMax * .92 ? '#f44' : '#ffb020';
-    $('dfuel').style.width = (tk ? tk.spec.fuel / tk.spec.cap * 100 : 0) + '%'; $('dbat').style.width = (bt ? bt.spec.charge / bt.spec.cap * 100 : 0) + '%';
-    $('ihb').className = c.hb ? 'on r' : ''; $('ilt').className = c.lt ? 'on b' : ''; $('ieng').className = c.eng ? 'on g' : '';
+    $('dgear').textContent = (OPT.auto && c.gear > 0 ? 'A' : '') + (c.gear > 0 ? c.gear : c.gear < 0 ? t('gearR') : t('gearN'));
+    bar('drpm', (c.rpm || 0) / s.rpmMax, (c.rpm || 0) > s.rpmMax * .92 ? '#f44' : '#ffb020');
+    if (s.mobo) { bar('dfuel', bt ? bt.spec.charge / bt.spec.cap : 0, '#7cff5a'); } else bar('dfuel', tk ? tk.spec.fl.amt / tk.spec.fl.cap : 0, tk && tk.spec.fl.ft ? hexCol(FLUIDS[tk.spec.fl.ft]) : '#ffb020');
+    bar('dbat', bt ? bt.spec.charge / bt.spec.cap : 0); bar('doil', oil ? oil.amt / oil.cap : s.mobo ? 1 : 0); bar('dwat', w ? w.amt / w.cap : 0);
+    bar('dtemp', ((c.temp || 20) - 20) / 100, (c.temp || 20) > 105 ? '#f44' : '#5ab0ff'); bar('dhp', (c.hp == null ? 100 : c.hp) / 100, (c.hp || 0) < 35 ? '#f44' : '#9aa3b2');
+    $('ihb').className = c.hb || c.hbOn ? 'on r' : ''; $('ilt').className = c.lt ? 'on b' : ''; $('ieng').className = c.eng ? 'on g' : ''; $('iturbo').className = c.boost ? 'on y' : s.turbo ? '' : 'off';
     $('dname').textContent = MODELS[c.model].n + (me.seat === 'P' ? ' · ' + t('passenger') : '');
   }
-  const held = heldBy(ME); $('held').textContent = held ? '✋ ' + partName(held, true) : '';
-  $('prompt').textContent = desc ? desc[0] : ''; $('prompt').style.color = desc && desc[1] < 0 ? '#f99' : '';
-  $('holdbar').style.display = holdT > 0 ? 'block' : 'none';
+  const L = []; if (A.m1) L.push([(A.m1.hold ? '🖱️ ' + t('holdM1') : '🖱️ M1') + ' · ' + A.m1.txt, A.m1.bad]); if (A.f) L.push(['F · ' + A.f.txt, A.f.bad]); if (A.m2 && A.m2.txt && !me.car) L.push(['M2 · ' + A.m2.txt, 0]);
+  if (LIDDRAG) L.length = 0;
+  $('prompt').innerHTML = L.map(([x, b]) => '<div' + (b ? ' class="bad"' : '') + '>' + escapeH(x) + '</div>').join('');
+  $('holdbar').style.display = HOLD ? 'block' : 'none'; if (HOLD) $('holdfill').style.width = cl((HOLD.prog || 0) * 100, 0, 100) + '%';
   $('lap').textContent = lapT != null && c ? '⏱ ' + fmtT((performance.now() - lapT) / 1000) + (bestLap ? '  ·  ' + t('best', fmtT(bestLap)) : '') : '';
+  invT -= dt; if (invT <= 0) { invT = .5; drawInv(); }
 }
+let invT = 0;
 function clock() { const h = (tod * 24 + 24) % 24; return String(h | 0).padStart(2, '0') + ':' + String((h % 1) * 60 | 0).padStart(2, '0'); }

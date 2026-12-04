@@ -11,22 +11,28 @@ canvas{display:block}
 .h{position:fixed;pointer-events:none;text-shadow:0 1px 4px #000}
 #hud{display:none}
 #cross{left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff;box-shadow:0 0 3px #000;display:none}
-#prompt{left:0;right:0;top:56%;text-align:center;font-size:17px;font-weight:600;color:var(--ac)}
+#prompt{left:0;right:0;top:56%;text-align:center;font-size:16px;font-weight:600;color:var(--ac);line-height:1.5}#prompt .bad{color:#f99}
 #holdbar{left:50%;top:61%;width:180px;margin-left:-90px;height:7px;background:#0008;border-radius:4px;overflow:hidden;display:none}
 #holdfill{height:100%;width:0;background:var(--ac)}
 #toast{left:0;right:0;top:70px;text-align:center;font-size:17px;opacity:0;transition:opacity .3s}
 #money{top:10px;left:12px;font-size:16px;font-weight:600}
 #roomtag{top:32px;left:12px;font-size:13px;color:var(--ac);pointer-events:auto;user-select:text}
 #plist{top:54px;left:12px;font-size:12px;line-height:1.5}
-#held{right:14px;bottom:14px;font-size:14px;text-align:right;max-width:46vw}
+#big{left:0;right:0;bottom:84px;text-align:center;font-size:14px;color:var(--ac)}
+#inv{left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:5px}
+#inv .slot{position:relative;width:64px;height:62px;background:#0009;border:2px solid #fff2;border-radius:9px;text-align:center;overflow:hidden;text-shadow:none}
+#inv .slot.on{border-color:var(--ac);background:#1a1408cc}#inv .slot b{position:absolute;left:4px;top:1px;font-size:10px;color:var(--mu)}#inv .ic{display:block;font-size:22px;margin-top:6px;height:26px}
+#inv small{display:block;font-size:9px;line-height:1.1;color:#dde;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#inv i{position:absolute;left:0;bottom:0;height:3px;width:0}
+#flash{inset:0;background:#fff;opacity:0}
 #lap{top:10px;left:0;right:0;text-align:center;font-size:20px;font-weight:700}
-#dash{left:50%;bottom:14px;transform:translateX(-50%);background:#0009;border-radius:12px;padding:8px 14px;min-width:300px;display:none;text-shadow:none}
+#dash{right:14px;bottom:14px;background:#0009;border-radius:12px;padding:8px 14px;min-width:300px;display:none;text-shadow:none}
 #dash .row{display:flex;align-items:flex-end;gap:12px}
 #dsp{font-size:40px;font-weight:700;line-height:1}#dgear{font-size:34px;font-weight:700;color:var(--ac);margin-left:auto;min-width:28px;text-align:center}
 .bar{height:7px;background:#fff2;border-radius:4px;overflow:hidden;margin:3px 0}.bar i{display:block;height:100%;width:0}
 #dash small{color:var(--mu)}.ind{display:flex;gap:6px;margin-top:4px}.ind span{font-size:11px;padding:1px 6px;border-radius:4px;background:#fff1;color:#fff5}
-.ind span.on.r{background:#c22;color:#fff}.ind span.on.b{background:#2a6fd0;color:#fff}.ind span.on.g{background:#2e8b57;color:#fff}
-#chatlog{left:12px;bottom:120px;font-size:13px;line-height:1.5;max-width:40vw}#chatlog div{transition:opacity 1s}
+.ind span.on.r{background:#c22;color:#fff}.ind span.on.y{background:#d48a10;color:#fff}.ind span.off{display:none}
+.bars{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:0 8px;align-items:center}.bars small{font-size:11px}.ind span.on.b{background:#2a6fd0;color:#fff}.ind span.on.g{background:#2e8b57;color:#fff}
+#chatlog{left:12px;bottom:180px;font-size:13px;line-height:1.5;max-width:40vw}#chatlog div{transition:opacity 1s}
 #chatlog .sys,#roomlog .sys{color:var(--mu);font-style:italic}#chatlog b,#roomlog b{color:var(--ac)}
 #room{left:50%;top:50%;transform:translate(-50%,-50%);width:440px;max-width:94vw;height:420px;max-height:90vh;display:none;flex-direction:column;gap:8px}
 #room header{display:flex;align-items:center;gap:8px}#room header b{flex:1;font-size:16px}#room header button{width:auto;margin:0;padding:4px 10px}
@@ -46,20 +52,24 @@ button:hover{border-color:var(--ac)}button.main{background:var(--ac);color:#111;
 #pause{left:50%;top:50%;transform:translate(-50%,-50%);width:320px;display:none}#pcode{font-size:20px;color:var(--ac);text-align:center;margin:6px 0;user-select:text}
 #shop{right:0;top:0;bottom:0;width:380px;max-width:100%;overflow:auto;display:none;border-radius:0}
 .gt{margin:12px 0 4px;color:var(--mu);font-size:12px;text-transform:uppercase}.gb{display:grid;grid-template-columns:1fr 1fr;gap:5px}
-.gb button{text-align:left;margin:0;padding:7px 9px}.gb small{display:block;opacity:.75;font-size:11px}
+.gb button{text-align:left;margin:0;padding:7px 9px}.gb .ic{margin-right:5px}
+#paint{left:50%;top:50%;transform:translate(-50%,-50%);width:340px;display:none}#pswatch{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:8px 0}#pswatch button{height:34px;margin:0;padding:0;border:2px solid #0006}#pswatch button.on{border-color:#fff}
+#pcustom{width:100%;height:34px;border:0;background:none;padding:0}#opts{left:50%;top:50%;transform:translate(-50%,-50%);width:340px;display:none}#opts label{display:grid;grid-template-columns:1fr 130px 52px;align-items:center;gap:8px;margin:8px 0}#opts input[type=range]{width:100%}#opts span{text-align:right;color:var(--ac);font-size:12px}
+button:disabled{opacity:.45;cursor:default}.gb small{display:block;opacity:.75;font-size:11px}
 </style>
 </head>
 <body>
 <div id="hud">
   <div class="h" id="cross"></div><div class="h" id="prompt"></div><div class="h" id="holdbar"><div id="holdfill"></div></div>
   <div class="h" id="toast"></div><div class="h" id="money"></div><div class="h" id="roomtag"></div>
-  <div class="h" id="held"></div><div class="h" id="lap"></div><div class="h" id="chatlog"></div>
+  <div class="h" id="big"></div><div class="h" id="inv"></div><div class="h" id="lap"></div><div class="h" id="chatlog"></div>
   <div class="h" id="dash"><div class="row"><div><span id="dsp">0</span> km/h</div><div id="dgear">N</div></div>
     <div class="bar"><i id="drpm"></i></div>
-    <small data-t="fuel"></small><div class="bar"><i id="dfuel" style="background:#ffb020"></i></div>
-    <small data-t="bat"></small><div class="bar"><i id="dbat" style="background:#4ade80"></i></div>
-    <div class="ind"><span id="ieng" data-t="eng"></span><span id="ihb" data-t="hb"></span><span id="ilt" data-t="lights"></span><span id="dname" style="background:none;color:var(--mu)"></span></div></div>
-  <div class="h" id="fade"></div>
+    <div class="bars"><small data-t="fuel"></small><div class="bar"><i id="dfuel"></i></div><small data-t="bat"></small><div class="bar"><i id="dbat" style="background:#4ade80"></i></div>
+    <small data-t="oil"></small><div class="bar"><i id="doil" style="background:#8a6a28"></i></div><small data-t="water"></small><div class="bar"><i id="dwat" style="background:#3a8ad0"></i></div>
+    <small data-t="temp"></small><div class="bar"><i id="dtemp"></i></div><small data-t="body"></small><div class="bar"><i id="dhp"></i></div></div>
+    <div class="ind"><span id="ieng" data-t="eng"></span><span id="ihb" data-t="hb"></span><span id="ilt" data-t="lights"></span><span id="iturbo">TURBO</span><span id="dname" style="background:none;color:var(--mu)"></span></div></div>
+  <div class="h" id="flash"></div><div class="h" id="fade"></div>
 </div>
 <div id="room" class="panel"><header><b id="roomtitle"></b><button id="roomclose">✕</button></header><div id="roompl"></div><div id="roomlog"></div><input id="roomin" maxlength="140"></div>
 <div id="rmodal" class="panel"><h3>🌐 <span data-t="openRoom"></span></h3><input id="rcode" maxlength="16" style="text-transform:uppercase"><div id="rmsg"></div><button class="main" id="ropen" data-t="open"></button><button id="rcancel" data-t="cancel"></button></div>
@@ -71,6 +81,7 @@ button:hover{border-color:var(--ac)}button.main{background:var(--ac);color:#111;
   <input id="mcode" maxlength="16" style="text-transform:uppercase">
   <button id="mjoin" data-t="join"></button>
   <div id="mstat"></div>
+  <button id="mopts" data-t="options"></button>
   <button id="mlang" data-t="lang"></button>
   <div class="help"><div data-t="help1"></div><div data-t="help2"></div><div data-t="help3"></div></div>
 </div></div>
@@ -78,9 +89,20 @@ button:hover{border-color:var(--ac)}button.main{background:var(--ac);color:#111;
   <button class="main" id="presume" data-t="resume"></button>
   <button id="proom" data-t="openRoom"></button>
   <button id="psave" data-t="save"></button>
+  <button id="popts" data-t="options"></button>
   <button id="pquit" data-t="quit"></button>
   <div class="help"><div data-t="help1"></div><div data-t="help2"></div><div data-t="help3"></div></div>
 </div>
+<div id="paint" class="panel"><h3 style="margin:0" id="ptitle"></h3><div id="pmoney" style="color:var(--ac);font-weight:700"></div><div id="pswatch"></div><input type="color" id="pcustom">
+  <button class="main" id="pdo"></button><button id="pfix"></button><button id="pclose" data-t="close"></button></div>
+<div id="opts" class="panel"><h3 style="margin:0 0 6px" data-t="options"></h3>
+  <label><b data-t="oVol"></b><input type="range" id="ovol" min="0" max="100"><span id="ovolv"></span></label>
+  <label><b data-t="oSens"></b><input type="range" id="osens" min="20" max="300"><span id="osensv"></span></label>
+  <label><b data-t="oFov"></b><input type="range" id="ofov" min="55" max="100"><span id="ofovv"></span></label>
+  <label><b data-t="oView"></b><input type="range" id="oview" min="0" max="2" step="1"><span id="oviewv"></span></label>
+  <label><b data-t="oAuto"></b><input type="checkbox" id="oauto"><span></span></label>
+  <label><b data-t="oInvY"></b><input type="checkbox" id="oinv"><span></span></label>
+  <button id="olang" data-t="lang"></button><button class="main" id="oback" data-t="back"></button></div>
 <div id="shop" class="panel"><h3 style="margin:0" data-t="shop"></h3><div id="shopmoney" style="color:var(--ac);font-weight:700"></div><div id="shopbody"></div><button id="shopclose" data-t="close"></button></div>
 <script src="js/lib/three.min.js"></script>
 <script src="js/i18n.js"></script>
@@ -89,6 +111,7 @@ button:hover{border-color:var(--ac)}button.main{background:var(--ac);color:#111;
 <script src="js/world.js"></script>
 <script src="js/cars.js"></script>
 <script src="js/traffic.js"></script>
+<script src="js/wild.js"></script>
 <script src="js/game.js"></script>
 <script src="js/net.js"></script>
 <script src="js/player.js"></script>

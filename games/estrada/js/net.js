@@ -6,7 +6,7 @@
    Protocolo (campo m): join {name, color, proto} → welcome {pid, snap, players, spawn} (gzip) ou deny {why};
    a (ação) · p (jogador) · c (carro dirigido) · tr (trânsito) · tod · pj/pl (entrou/saiu) · chat · horn · ping · kick. */
 'use strict';
-const NET_APP = 'piratinha-estrada-1', NET_PROTO = 1, NET_MAX = 8, NET_DEAD_MS = 20000;
+const NET_APP = 'piratinha-estrada-1', NET_PROTO = 2, NET_MAX = 8, NET_DEAD_MS = 20000;
 const NET = { mode: 'solo', t: null, code: '', peers: new Map(), hostId: null, nextPid: 1, hostSeen: 0, retry: null, hb: null, bg: null, unread: 0 };
 
 function bcTransport(code) {
@@ -61,7 +61,8 @@ async function netUnpack(d) {
   return JSON.parse(await new Blob(parts).text());
 }
 // o que um cliente pode pedir; o resto (dano resolvido, peça caindo, etc.) só o anfitrião gera
-const CLIENT_ACTS = new Set(['pick', 'drop', 'install', 'remove', 'enter', 'exit', 'spawn', 'del', 'pset', 'dmg', 'flip']);
+const CLIENT_ACTS = new Set(['pick', 'drop', 'install', 'remove', 'enter', 'exit', 'spawn', 'del', 'xfer', 'fill', 'charge', 'dmg', 'flip', 'lid', 'paint', 'fix', 'repair', 'kill']);
+const amtOk = (v, max) => finite(v) && v >= 0 && v <= max;
 const finite = v => Number.isFinite(v) && Math.abs(v) < 1e5, idOk = v => typeof v === 'string' && v.length < 16;
 function validAct(a, pid) {
   if (!a || typeof a !== 'object' || !CLIENT_ACTS.has(a.type)) return false;
@@ -70,8 +71,15 @@ function validAct(a, pid) {
   if (a.pos != null && !(Array.isArray(a.pos) && a.pos.length === 4 && a.pos.every(finite))) return false;
   switch (a.type) {
     case 'dmg': return Array.isArray(a.slots) && a.slots.length <= 8 && a.slots.every(s => Object.prototype.hasOwnProperty.call(SLOT, s)) && finite(a.d) && a.d >= 0 && a.d <= 100 && CARS.get(a.car) && CARS.get(a.car).driver === pid;
-    case 'pset': return ['cond', 'fuel', 'charge'].every(k => a[k] == null || (finite(a[k]) && a[k] >= 0 && a[k] <= 1000));
-    case 'spawn': { const it = SHOP.find(s => s.kind === a.kind && JSON.stringify(s.spec) === JSON.stringify(a.spec)); if (!it || !a.pos) return false; a.model = 'loja'; a.color = PRIMER; a.cond = 100; return true; }
+    case 'xfer': return idOk(a.from) && idOk(a.to) && amtOk(a.amt, 20);
+    case 'fill': return ['gasolina', 'diesel', 'agua'].includes(a.ft) && amtOk(a.amt, 20);
+    case 'charge': return amtOk(a.amt, 50);
+    case 'repair': return amtOk(a.amt, 10);
+    case 'lid': return (a.slot === 'hood' || a.slot === 'trunk') && amtOk(a.ang, 1.3);
+    case 'paint': return Number.isInteger(a.color) && a.color >= 0 && a.color <= 0xffffff;
+    case 'kill': return idOk(a.id);
+    case 'pick': case 'remove': return a.i == null || (Number.isInteger(a.i) && a.i >= 0 && a.i < INV_N);
+    case 'spawn': { const it = SHOP.find(s => s.kind === a.kind && JSON.stringify(s.spec) === JSON.stringify(a.spec)); if (!it || !a.pos) return false; a.model = 'loja'; a.color = PRIMER; delete a.held; return true; }
     case 'enter': return a.seat === 'D' || a.seat === 'P';
   }
   return true;
@@ -80,7 +88,7 @@ const isPacked = d => d instanceof Uint8Array || d instanceof ArrayBuffer || typ
 
 function netSend(d) { if (NET.mode === 'client' && NET.t && NET.hostId) NET.t.send(d, NET.hostId); }
 function netBroadcast(d, except) { if (NET.mode !== 'host' || !NET.t) return; if (except == null) NET.t.send(d); else for (const [peer, p] of NET.peers) if (p.pid !== except) NET.t.send(d, peer); }
-function plInfo(p) { return { id: p.id, name: p.name, color: p.color, x: p.x, y: p.y || 0, z: p.z, yaw: p.yaw || 0, car: p.car || null, seat: p.seat || null }; }
+function plInfo(p) { return { id: p.id, name: p.name, color: p.color, x: p.x, y: p.y || 0, z: p.z, yaw: p.yaw || 0, car: p.car || null, seat: p.seat || null, sel: p.sel || 0 }; }
 function peerOf(pid) { for (const [peer, p] of NET.peers) if (p.pid === pid) return peer; return null; }
 
 /* ---------- anfitrião ---------- */
@@ -92,11 +100,11 @@ async function openRoom(code) {
   return code;
 }
 // com a aba escondida o requestAnimationFrame para: o anfitrião continua o trânsito e o envio por aqui
-function bgPump() { if (!document.hidden || NET.mode !== 'host') return; trafficStep(.1); trafficTick(.1, true); netBroadcast({ m: 'tod', tod }); }
+function bgPump() { if (!document.hidden || NET.mode !== 'host') return; ensureGen(); trafficStep(.1); trafficTick(.1, true); wildStep(.1); wildTick(.1, true); netBroadcast({ m: 'tod', tod }); }
 function dropPeer(peer, why) {
   const p = NET.peers.get(peer); if (!p) return; NET.peers.delete(peer);
   const pl = PLAYERS.get(p.pid);
-  if (pl && pl.held) hostAct({ type: 'drop', pid: p.pid, part: pl.held, pos: [pl.x, 0, pl.z, 0] });
+  if (pl) for (const id of [pl.big, ...pl.inv]) if (id) hostAct({ type: 'drop', pid: p.pid, part: id, pos: [pl.x + rnd(-.6, .6), 0, pl.z + rnd(-.6, .6), 0] });
   if (pl && pl.car) hostAct({ type: 'exit', pid: p.pid, car: pl.car });
   removePlayer(p.pid); netBroadcast({ m: 'pl', id: p.pid }); sysChat(t(why, p.name)); updPlayerList();
 }
@@ -111,10 +119,10 @@ function hostMsg(m, from) {
     if (p) { sendWelcome(from, p.pid); return; }                     // pedido repetido: manda o mundo de novo
     if (m.proto !== NET_PROTO) { NET.t.send({ m: 'deny', why: t('denyVer') }, from); return; }
     if (NET.peers.size + 1 >= NET_MAX) { NET.t.send({ m: 'deny', why: t('denyFull', NET_MAX) }, from); return; }
-    const pid = 'c' + (NET.nextPid++), sp = spawnNearHost(), name = String(m.name || 'Piloto').slice(0, 16);
+    const pid = 'u' + (NET.nextPid++), sp = spawnNearHost(), name = String(m.name || 'Piloto').slice(0, 16);
     NET.peers.set(from, { pid, name, seen: Date.now() });
     const pl = addPlayer({ id: pid, name, color: m.color | 0, x: sp.x, y: 0, z: sp.z, yaw: me.yaw });
-    sendWelcome(from, pid); netBroadcast({ m: 'pj', p: plInfo(pl) }, pid); sysChat(t('joined', name)); updPlayerList(); return;
+    netBroadcast({ m: 'pj', p: plInfo(pl) }, pid); hostAct({ type: 'spawn', kind: 'chave', spec: {}, model: 'loja', held: pid, pos: [sp.x, 0, sp.z, 0] }); sendWelcome(from, pid); sysChat(t('joined', name)); updPlayerList(); return;
   }
   if (!p) return; p.seen = Date.now(); const pid = p.pid;
   switch (m.m) {
@@ -128,7 +136,7 @@ function hostMsg(m, from) {
 }
 function sendWelcome(peer, pid) {
   const pl = PLAYERS.get(pid);
-  netPack({ m: 'welcome', pid, snap: snapshot(false), players: [...PLAYERS.values()].map(plInfo), spawn: { x: pl.x, z: pl.z }, yaw: me.yaw, tod, traf: trafficSnap() })
+  netPack({ m: 'welcome', pid, snap: snapshot(false), players: [...PLAYERS.values()].map(plInfo), spawn: { x: pl.x, z: pl.z }, yaw: me.yaw, tod, traf: trafficSnap(), an: { d: [...ANIM.values()].map(a => [a.id, a.k === 'vaca' ? 1 : 0, Math.round(a.x * 10), Math.round(a.z * 10), Math.round(a.h * 100), a.st, 0]) } })
     .then(d => NET.t && NET.t.send(d, peer));
 }
 
@@ -155,6 +163,7 @@ async function joinRoom(code, name, color, onFail) {
       case 'p': applyP(m); break;
       case 'c': applyC(m); break;
       case 'tr': trafficRecv(m); break;
+      case 'an': wildRecv(m); break;
       case 'pj': if (!PLAYERS.has(m.p.id)) addPlayer(m.p); sysChat(t('joined', m.p.name)); updPlayerList(); break;
       case 'pl': { const p = PLAYERS.get(m.id); removePlayer(m.id); if (p) sysChat(t('left', p.name)); updPlayerList(); break; }
       case 'tod': tod = m.tod; break;
@@ -167,7 +176,7 @@ async function joinRoom(code, name, color, onFail) {
 function onWelcome(w) {
   IS_HOST = false; ME = w.pid; PLAYERS.clear();
   for (const p of w.players) addPlayer(p);
-  loadSnapshot(w.snap); trafficRecv(w.traf, true); tod = w.tod;
+  loadSnapshot(w.snap); trafficRecv(w.traf, true); wildRecv(w.an); tod = w.tod;
   me.x = w.spawn.x; me.z = w.spawn.z; me.yaw = w.yaw || 0; startPlaying(); updPlayerList();
 }
 // sinal de vida a cada 2 s: quem some por 20 s sai da sala
@@ -186,22 +195,22 @@ function sayChat(x) { x = String(x || '').trim().slice(0, 140); if (!x) return; 
 function sysChat(x) { const line = { sys: 1, x }; addChat(line); if (NET.mode === 'host') netBroadcast({ m: 'chat', line }); }
 
 /* ---------- estado periódico ---------- */
-function applyP(d) { const p = PLAYERS.get(d.pid); if (!p || d.pid === ME) return; p.tx = d.x; p.ty = d.y; p.tz = d.z; p.tyaw = d.yaw; p.mv = d.mv; }
+function applyP(d) { const p = PLAYERS.get(d.pid); if (!p || d.pid === ME) return; p.tx = d.x; p.ty = d.y; p.tz = d.z; p.tyaw = d.yaw; p.mv = d.mv; const sel = d.sel | 0; if (sel >= 0 && sel < INV_N && sel !== p.sel) { p.sel = sel; refreshHand(p.id); } }
 function applyC(d) {
   const c = CARS.get(d.id); if (!c || c.driver === ME) return;
-  c.tx = d.x; c.tz = d.z; c.th = d.h; c.vx = d.vx; c.vz = d.vz; c.steer = d.st; c.gear = d.g; c.eng = d.e; c.lt = d.l; c.hb = d.hb; c.br = d.br; c.rpm = d.r; c.flip = d.fl; c.flipDir = d.fd;
+  c.tx = d.x; c.tz = d.z; c.th = d.h; c.vx = d.vx; c.vz = d.vz; c.steer = d.st; c.gear = d.g; c.eng = d.e; c.lt = d.l; c.hb = d.hb; c.hbOn = d.hbo; c.br = d.br; c.rpm = d.r; c.flip = d.fl; c.flipDir = d.fd; c.boost = d.bo; c.temp = d.tp;
   if (c.tx0 == null) { c.x = d.x; c.z = d.z; c.h = d.h; } c.tx0 = 1;
-  const tk = part(c, 'tank'), bt = part(c, 'battery'); if (tk && d.f != null) tk.spec.fuel = d.f; if (bt && d.b != null) bt.spec.charge = d.b;
+  const tk = part(c, 'tank'), bt = part(c, 'battery'); if (tk && finite(d.f)) tk.spec.fl.amt = cl(d.f, 0, tk.spec.fl.cap); if (bt && finite(d.b)) bt.spec.charge = cl(d.b, 0, bt.spec.cap);
 }
 let netT = 0;
 function netTick(dt) {
   if (NET.mode === 'solo' || !playing) return; netT += dt; if (netT < .066) return; netT = 0;
-  const pmsg = { m: 'p', pid: ME, x: me.x, y: me.y, z: me.z, yaw: me.yaw, mv: me.moving ? 1 : 0 };
+  const pmsg = { m: 'p', pid: ME, x: me.x, y: me.y, z: me.z, yaw: me.yaw, mv: me.moving ? 1 : 0, sel: me.sel };
   if (NET.mode === 'client') netSend(pmsg); else netBroadcast(pmsg);
   const c = me.car && CARS.get(me.car);
   if (c && c.driver === ME) {
     const tk = part(c, 'tank'), bt = part(c, 'battery');
-    const cm = { m: 'c', id: c.id, x: +c.x.toFixed(3), z: +c.z.toFixed(3), h: +c.h.toFixed(4), vx: c.vx, vz: c.vz, st: c.steer, g: c.gear, e: c.eng, l: c.lt, hb: c.hb, br: c.br, r: c.rpm | 0, fl: c.flip, fd: c.flipDir, f: tk ? tk.spec.fuel : null, b: bt ? bt.spec.charge : null };
+    const cm = { m: 'c', id: c.id, x: +c.x.toFixed(3), z: +c.z.toFixed(3), h: +c.h.toFixed(4), vx: c.vx, vz: c.vz, st: c.steer, g: c.gear, e: c.eng, l: c.lt, hb: c.hb, hbo: c.hbOn, br: c.br, r: c.rpm | 0, fl: c.flip, fd: c.flipDir, bo: c.boost, tp: Math.round(c.temp || 20), f: tk ? tk.spec.fl.amt : null, b: bt ? bt.spec.charge : null };
     if (NET.mode === 'client') netSend(cm); else netBroadcast(cm);
   }
 }

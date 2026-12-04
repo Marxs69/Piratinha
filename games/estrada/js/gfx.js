@@ -46,6 +46,9 @@ function slotPose(F, slot, p) {
     case 'seatD': return [-F.seatX, F.y0 + .08, F.seatZ, 0];
     case 'seatP': return [F.seatX, F.y0 + .08, F.seatZ, 0];
     case 'steer': return [-F.seatX, F.yT + .04, F.seatZ - .5, 0];
+    case 'shifter': return [m.shape === 'micro' ? .2 : 0, F.y0 + .21, F.seatZ - .42, 0];
+    case 'radiator': return [0, F.y0 + .16, F.engZ + (F.rear ? 1 : -1) * F.bay * .38, 0];
+    case 'cpu': case 'ram1': case 'ram2': case 'gpu': { const o = { cpu: [0, .07, -.12], ram1: [.16, .07, .1], ram2: [.23, .07, .1], gpu: [-.15, .07, .14] }[slot]; return [o[0], F.y0 + .05 + o[1], F.engZ + o[2], 0]; }
   }
   // rodas
   const w = m.wh.find(w => w[0] === slot), r = p && p.spec ? p.spec.r : m.wheel.r, ww = p && p.spec ? p.spec.w : m.wheel.w;
@@ -68,9 +71,15 @@ function buildPart(p, F, slot) {
   const g = new T.Group(), mats = [], s = p.spec || {}, col = p.color != null ? p.color : PRIMER;
   const mt = (k, c) => { const x = pm(c); mats.push(x); return x; };
   const B = (w, h, l, m, x, y, z, par) => { const o = new T.Mesh(new T.BoxGeometry(w, h, l), m); o.position.set(x || 0, y || 0, z || 0); (par || g).add(o); return o; };
-  const wear = c => { const k = .55 + .45 * (p.cond / 100); const cc = new T.Color(c); cc.lerp(new T.Color(0x6b4a2a), (1 - k) * .6); return cc.getHex(); };
+  const wear = c => c;
   switch (p.kind) {
     case 'motor': {
+      if (s.mobo) { // placa-mãe LGA1155
+        B(.62, .04, .72, mt('pcb', 0x1f6b2e), 0, .02, 0); B(.14, .03, .14, mt('sk', 0xb8bcc2), 0, .055, -.12);
+        B(.1, .08, .4, mt('io', 0x2a2a2a), -.26, .06, -.05); [.13, .2, .27].forEach(x => B(.02, .03, .42, mt('dm', 0x111111), x, .05, .1));
+        for (let i = 0; i < 6; i++) { const c = new T.Mesh(CY(.018, .018, .05, 8), mt('cap', 0x2a4fb0)); c.position.set(-.05 + i * .045, .045, -.28); g.add(c); }
+        B(.3, .02, .05, mt('pci', 0x111111), -.15, .045, .14); break;
+      }
       const big = s.tq > 1000 ? 1.45 : s.tq < 20 ? .45 : 1, inl = s.inline || s.cyl <= 4, n = inl ? s.cyl : s.cyl / 2;
       const len = (n * .12 + .22) * big, wid = (inl ? .42 : .62) * big, hh = .3 * big, blk = mt('b', wear(0x5a5e63)), hd = mt('h', s.c);
       B(wid, hh, len, blk, 0, hh / 2, 0);
@@ -86,11 +95,21 @@ function buildPart(p, F, slot) {
       for (let i = 0; i < Math.min(n, 8); i++) B(.3, .03, .03, mt('r', 0x8a8f96), 0, .2, -.2 + i * .055); break;
     }
     case 'bateria': {
+      if (s.psu) { B(.3, .16, .28, mt('p', 0x2b2d31), 0, .08, 0); const f = new T.Mesh(CY(.1, .1, .02, 14), mt('f', 0x111111)); f.position.set(0, .165, 0); g.add(f); B(.06, .04, .02, mt('w', 0xd8d8d8), .1, .1, .145); break; }
       B(.26, .2, .18, mt('b', 0x17181a), 0, .1, 0); B(.26, .04, .05, mt('l', s.cap > 80 ? 0xd4a72c : s.cap > 50 ? 0x2a6fd0 : 0x3aa860), 0, .17, 0);
       B(.04, .04, .04, mt('p', 0xd02020), .08, .22, -.05); B(.04, .04, .04, mt('n', 0x111111), -.08, .22, -.05); break;
     }
-    case 'tanque': { const w = Math.min(.8, .3 + s.cap / 200), l = Math.min(.9, .3 + s.cap / 150); B(w, .22, l, mt('t', 0x50555a), 0, .11, 0); B(.08, .06, .08, mt('c', 0x111111), w / 2 - .08, .25, -l / 2 + .08); break; }
-    case 'galao': { B(.34, .38, .17, mt('g', 0xc81e1e), 0, .19, 0); B(.2, .06, .05, mt('h', 0x8a1010), 0, .42, 0); B(.05, .1, .05, mt('b', 0x222222), .13, .42, 0); break; }
+    case 'tanque': { const w = Math.min(.8, .3 + s.fl.cap / 200), l = Math.min(.9, .3 + s.fl.cap / 150); B(w, .22, l, mt('t', 0x50555a), 0, .11, 0); B(.08, .06, .08, mt('c', 0x111111), w / 2 - .08, .25, -l / 2 + .08); break; }
+    case 'galao': { B(.34, .38, .17, mt('g', 0xc81e1e), 0, .19, 0); B(.2, .06, .05, mt('h', 0x8a1010), 0, .42, 0); B(.05, .1, .05, mt('b', 0x222222), .13, .42, 0); fluidBar(g, s.fl, .36, .18, .09); break; }
+    case 'garrafa': { const b = new T.Mesh(CY(.05, .05, .26, 10), new T.MeshPhongMaterial({ color: s.fl.amt > .05 ? FLUIDS[s.fl.ft] || 0x88aacc : 0xcfe6f0, transparent: true, opacity: .7 })); b.position.y = .13; g.add(b);
+      const c = new T.Mesh(CY(.025, .025, .04, 8), mt('c', 0x2a6fd0)); c.position.y = .28; g.add(c); break; }
+    case 'lata': { B(.16, .26, .09, mt('l', 0xe8c020), 0, .13, 0); B(.04, .06, .04, mt('b', 0x222222), .05, .28, 0); B(.17, .08, .1, mt('e', 0x1a1a1a), 0, .14, 0); break; }
+    case 'chave': { B(.04, .02, .32, mt('k', 0xb8bcc2), 0, .01, 0); const r = new T.Mesh(new T.TorusGeometry(.04, .015, 6, 12, 4.6), mt('k2', 0xb8bcc2)); r.rotation.x = Math.PI / 2; r.position.set(0, .01, -.18); g.add(r); B(.05, .025, .05, mt('k3', 0xb8bcc2), 0, .01, .18); break; }
+    case 'radiador': { B(.62, .4, .07, mt('r', 0x5a5e63), 0, .2, 0); for (let i = 0; i < 6; i++) B(.6, .015, .075, mt('f', 0x8a8f96), 0, .04 + i * .065, 0); B(.05, .06, .05, mt('c', 0x111111), .24, .43, 0); fluidBar(g, s.fl, .66, .24, -.05); break; }
+    case 'alavanca': { const st = new T.Mesh(CY(.012, .012, .26, 6), mt('a', 0x222222)); st.position.y = .13; g.add(st); const k = new T.Mesh(new T.SphereGeometry(.04, 10, 8), mt('k', s.c)); k.position.y = .27; g.add(k); B(.1, .03, .1, mt('b', 0x1a1a1a), 0, .015, 0); break; }
+    case 'processador': { B(.12, .015, .12, mt('p', 0x2a7a3a), 0, .008, 0); B(.09, .02, .09, mt('h', 0xc8ccd2), 0, .025, 0); B(.11, .06, .11, mt('fan', 0x333333), 0, .065, 0); break; }
+    case 'memoria': { B(.02, .1, .4, mt('m', 0x1f6b2e), 0, .05, 0); for (let i = 0; i < 4; i++) B(.03, .05, .06, mt('c', 0x111111), 0, .05, -.15 + i * .1); break; }
+    case 'placavideo': { B(.32, .04, .17, mt('g', 0x2a2d31), 0, .02, 0); [-.08, .08].forEach(x => { const f = new T.Mesh(CY(.06, .06, .015, 12), mt('f', 0x111111)); f.position.set(x, .045, 0); g.add(f); }); B(.32, .01, .03, mt('d', 0xd4a72c), 0, .005, .1); break; }
     case 'roda': { const w = wheelMesh(s, mt); g.add(w); g.userData.spin = w.userData.spin; if (slot && slot.endsWith('L')) w.rotation.y = Math.PI; break; }
     case 'banco': {
       const c = mt('s', s.c); B(.48, .12, .5, c, 0, .12, 0); const bk = B(.48, .62, .1, c, 0, .48, .26); bk.rotation.x = .18;
@@ -189,8 +208,6 @@ function buildChassis(car) {
   if (F.zc1 - F.seatZ > 1.05 && m.shape !== 'truck') { B(W * .86, .14, .5, mat(0x34363b), 0, y0 + .2, F.seatZ + .9); B(W * .86, .55, .1, mat(0x34363b), 0, y0 + .5, F.seatZ + 1.15); }
   // controles internos (clicáveis pelo motorista)
   const cx = m.shape === 'micro' ? .2 : 0;
-  ctl.gear = new T.Group(); ctl.gear.position.set(cx, y0 + .21, F.seatZ - .42); body.add(ctl.gear);
-  { const st = new T.Mesh(CY(.012, .012, .26, 6), mat(0x222222)); st.position.y = .13; ctl.gear.add(st); const k = new T.Mesh(new T.SphereGeometry(.04, 10, 8), mat(0x111111)); k.position.y = .27; ctl.gear.add(k); }
   ctl.hb = new T.Group(); ctl.hb.position.set(cx + .06, y0 + .22, F.seatZ - .05); body.add(ctl.hb);
   { const lv = box(.04, .04, .3, 0x333333, 0, .02, -.13, ctl.hb); box(.05, .05, .08, 0xb01818, 0, .02, -.27, ctl.hb); }
   ctl.key = box(.05, .05, .03, 0xd4a72c, -F.seatX + .2, yT - .1, F.zc0 + .38, body);
@@ -206,11 +223,14 @@ function buildChassis(car) {
   if (m.shape === 'multi') B(W * .92, .18, .4, bm, 0, yT + .09, F.zc0 + .2);
   if (m.shape === 'van') B(W * .5, .35, .02, top, 0, y0 + H * .6, -F.L / 2 - .01);
   if (m.rack) [-1, 1].forEach(s => B(.04, .05, rlen * .8, 0x888888, s * W * .36, F.roofY + .07, F.zc0 + F.tf + rlen / 2));
+  if (m.key === 'vecao') { box(.02, .7, .02, 0x222222, -W * .3, F.roofY + .35, F.zc1 - F.tr - .1, body); const ball = new T.Mesh(new T.SphereGeometry(.05, 8, 6), mat(0x7cff5a)); ball.position.set(-W * .3, F.roofY + .72, F.zc1 - F.tr - .1); body.add(ball); }
   if (m.stripe) B(.4, .075, Math.max(.2, rlen), 0xffffff, 0, F.roofY + .003, F.zc0 + F.tf + rlen / 2);
   body.traverse(o => { if (!o.userData.t) o.userData = { t: 'car', car: car.id }; });
   return { body, ctl, tail };
 }
 
+// barrinha com o nível do líquido (vista na peça)
+function fluidBar(g, fl, h, x, z) { if (!fl) return; const k = fl.cap ? fl.amt / fl.cap : 0; if (k <= 0) return; const b = new T.Mesh(new T.BoxGeometry(.012, h * k, .03), new T.MeshBasicMaterial({ color: FLUIDS[fl.ft] || 0x888888 })); b.position.set(x, h * k / 2 + .01, z); g.add(b); }
 // Texto em placa (canvas)
 const TXC = {};
 function textTex(txt, bg, fg, w = 256, h = 64) {
