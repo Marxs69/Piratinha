@@ -64,7 +64,7 @@ function applyAct(a) {
     case 'remove': { if (!C || !C.slots[a.slot] || heldBy(a.pid)) return false; const R = PARTS.get(C.slots[a.slot]); placePart(R, { held: a.pid }); sfx('ratchet', .6); afterRemove(C, a.slot); break; }
     case 'enter': { if (!C) return false; const k = a.seat === 'D' ? 'driver' : 'pass'; if (C[k] && C[k] !== a.pid) return false; if (!C.slots[a.seat === 'D' ? 'seatD' : 'seatP']) return false;
       leaveSeats(a.pid); C[k] = a.pid; setSeat(a.pid, C.id, a.seat); break; }
-    case 'exit': if (!C) return false; if (C.driver === a.pid) { C.driver = null; C.vx = C.vz = 0; C.vf = 0; C.br = 0; if (a.st) Object.assign(C, a.st); } if (C.pass === a.pid) C.pass = null; setSeat(a.pid, null); break;
+    case 'exit': if (!C) return false; if (C.driver === a.pid) { C.driver = null; C.vx = C.vz = 0; C.vf = 0; C.br = 0; if (a.st) for (const k of ['x', 'z', 'h', 'eng', 'gear', 'hb', 'lt']) { const v = a.st[k]; if (Number.isFinite(v) && Math.abs(v) < 1000) C[k] = v; } } if (C.pass === a.pid) C.pass = null; setSeat(a.pid, null); break;
     case 'spawn': { const np = { id: a.id, kind: a.kind, model: a.model || 'loja', color: a.color == null ? PRIMER : a.color, spec: JSON.parse(JSON.stringify(a.spec)), cond: a.cond == null ? 100 : a.cond, at: null };
       PARTS.set(np.id, np); NID = Math.max(NID, +a.id.slice(1) + 1); placePart(np, { g: a.pos }); break; }
     case 'del': if (!P || !P.at || P.at.held !== a.pid) return false; detachVis(P); PARTS.delete(P.id); break;

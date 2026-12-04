@@ -53,9 +53,28 @@ async function netPack(obj) {
   const s = JSON.stringify(obj); if (typeof CompressionStream === 'undefined') return s;
   return new Uint8Array(await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
 }
+const NET_MAX_BYTES = 8e6;   // limite do texto descomprimido (evita bomba de gzip)
 async function netUnpack(d) {
-  if (typeof d === 'string') return JSON.parse(d);
-  return JSON.parse(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+  if (typeof d === 'string') { if (d.length > NET_MAX_BYTES) throw new Error('grande demais'); return JSON.parse(d); }
+  const rd = new Blob([d]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(), parts = []; let n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > NET_MAX_BYTES) { rd.cancel(); throw new Error('grande demais'); } parts.push(value); }
+  return JSON.parse(await new Blob(parts).text());
+}
+// o que um cliente pode pedir; o resto (dano resolvido, peça caindo, etc.) só o anfitrião gera
+const CLIENT_ACTS = new Set(['pick', 'drop', 'install', 'remove', 'enter', 'exit', 'spawn', 'del', 'pset', 'dmg', 'flip']);
+const finite = v => Number.isFinite(v) && Math.abs(v) < 1e5, idOk = v => typeof v === 'string' && v.length < 16;
+function validAct(a, pid) {
+  if (!a || typeof a !== 'object' || !CLIENT_ACTS.has(a.type)) return false;
+  if (a.part != null && !idOk(a.part)) return false; if (a.car != null && !idOk(a.car)) return false;
+  if (a.slot != null && !Object.prototype.hasOwnProperty.call(SLOT, a.slot)) return false;
+  if (a.pos != null && !(Array.isArray(a.pos) && a.pos.length === 4 && a.pos.every(finite))) return false;
+  switch (a.type) {
+    case 'dmg': return Array.isArray(a.slots) && a.slots.length <= 8 && a.slots.every(s => Object.prototype.hasOwnProperty.call(SLOT, s)) && finite(a.d) && a.d >= 0 && a.d <= 100 && CARS.get(a.car) && CARS.get(a.car).driver === pid;
+    case 'pset': return ['cond', 'fuel', 'charge'].every(k => a[k] == null || (finite(a[k]) && a[k] >= 0 && a[k] <= 1000));
+    case 'spawn': { const it = SHOP.find(s => s.kind === a.kind && JSON.stringify(s.spec) === JSON.stringify(a.spec)); if (!it || !a.pos) return false; a.model = 'loja'; a.color = PRIMER; a.cond = 100; return true; }
+    case 'enter': return a.seat === 'D' || a.seat === 'P';
+  }
+  return true;
 }
 const isPacked = d => d instanceof Uint8Array || d instanceof ArrayBuffer || typeof d === 'string';
 
@@ -100,7 +119,7 @@ function hostMsg(m, from) {
   if (!p) return; p.seen = Date.now(); const pid = p.pid;
   switch (m.m) {
     case 'ping': return;
-    case 'a': m.a.pid = pid; hostAct(m.a); break;
+    case 'a': if (validAct(m.a, pid)) { m.a.pid = pid; hostAct(m.a); } break;
     case 'p': m.pid = pid; applyP(m); netBroadcast(m, pid); break;
     case 'c': { const c = CARS.get(m.id); if (c && c.driver === pid) { applyC(m); netBroadcast(m, pid); } break; }
     case 'chat': { const line = { n: p.name, x: String(m.x || '').slice(0, 140) }; addChat(line); netBroadcast({ m: 'chat', line }); break; }
@@ -118,12 +137,14 @@ async function joinRoom(code, name, color, onFail) {
   code = roomKey(code); let t;
   try { t = await openTransport(code); } catch (e) { onFail(e.message); return; }
   NET.t = t; NET.mode = 'client'; NET.code = code; NET.hostId = null;
-  t.onJoin = peer => { if (NET.hostId == null) t.send({ m: 'join', name, color, proto: NET_PROTO }, peer); };
+  const asked = new Set();
+  t.onJoin = peer => { if (NET.hostId == null) { asked.add(peer); t.send({ m: 'join', name, color, proto: NET_PROTO }, peer); } };
   // reenvia até ter resposta: a conexão pode abrir antes destes avisos e mensagens se perdem
   clearInterval(NET.retry); NET.retry = setInterval(() => { if (NET.t !== t) return clearInterval(NET.retry); if (playing) return clearInterval(NET.retry); t.send({ m: 'join', name, color, proto: NET_PROTO }); }, 1500);
   t.onLeave = peer => { if (peer === NET.hostId) roomClosed('hostLeft'); };
   t.onMsg = async (raw, from) => {
-    const m = isPacked(raw) ? await netUnpack(raw instanceof ArrayBuffer ? new Uint8Array(raw) : raw) : raw;
+    if (NET.hostId ? from !== NET.hostId : !asked.has(from) && !roomKey(code).startsWith('local')) return;
+    let m; try { m = isPacked(raw) ? await netUnpack(raw instanceof ArrayBuffer ? new Uint8Array(raw) : raw) : raw; } catch (e) { return; }
     if (!m || !m.m || NET.t !== t) return;
     if (m.m === 'deny') { onFail(m.why); netClose(); return; }
     if (m.m === 'welcome') { if (playing) return; NET.hostId = from; NET.hostSeen = Date.now(); startBeat(); onWelcome(m); return; }
