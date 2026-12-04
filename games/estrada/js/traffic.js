@@ -70,7 +70,8 @@ function trafficStep(dt) {
   const free = (c, x) => { for (const o of TRAF) if (o !== c && o.dir === c.dir && Math.abs(o.x - x) < 2.4 && Math.abs(o.z - c.z) < c.hl + o.hl + 12) return false; return !ahead(c, x, 10); };
   for (const c of TRAF) {
     const lx = LX[c.home];
-    if (Math.abs(c.x - c.tx) < .05) { c.x = c.tx;
+    if (c.pvx) { c.x = cl(c.x + c.pvx * dt, -10, 10); c.pvx *= Math.exp(-2.5 * dt); if (Math.abs(c.pvx) < .3) { c.pvx = 0; const ls = [1.75, 5.25].map(v => v * Math.sign(lx)); c.tx = ls.reduce((a, v) => Math.abs(v - c.x) < Math.abs(a - c.x) ? v : a); } }
+    else if (Math.abs(c.x - c.tx) < .05) { c.x = c.tx;
       if (ahead(c, c.tx, 60)) { const a = Math.sign(c.tx) * (Math.abs(c.tx) > 3.5 ? 1.75 : 5.25); if (free(c, a)) c.tx = a; }
       else if (c.tx !== lx && !ahead(c, lx, 75) && free(c, lx)) c.tx = lx; }
     else c.x += Math.sign(c.tx - c.x) * Math.min(Math.abs(c.tx - c.x), 2.6 * dt);

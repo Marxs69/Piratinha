@@ -50,7 +50,7 @@ function walk(dt) {
   const f = (K.KeyW ? 1 : 0) - (K.KeyS ? 1 : 0), r = (K.KeyD ? 1 : 0) - (K.KeyA ? 1 : 0), l = Math.hypot(f, r) || 1;
   const vx = (Math.sin(me.yaw) * f + Math.cos(me.yaw) * r) / l * sp, vz = (-Math.cos(me.yaw) * f + Math.sin(me.yaw) * r) / l * sp;
   me.x += vx * dt; me.z += vz * dt; me.moving = !!(f || r);
-  if (K.Space && me.y <= 0) { me.vy = 4.6; K.Space = 0; } me.vy -= 13 * dt; me.y = Math.max(0, me.y + me.vy * dt); if (me.y === 0) me.vy = Math.max(0, me.vy);
+  if (K.Space && me.y <= 0 && !me.car) { me.vy = 5.6; K.Space = 0; } me.vy -= 13 * dt; me.y = Math.max(0, me.y + me.vy * dt); if (me.y === 0) me.vy = Math.max(0, me.vy);
   const R = .32;
   for (const arr of colsNear(me.z)) for (const c of arr) { if (Math.abs(c.x - me.x) > c.hw + 1 || Math.abs(c.z - me.z) > c.hl + 1) continue; const px = cl(me.x, c.x - c.hw, c.x + c.hw), pz = cl(me.z, c.z - c.hl, c.z + c.hl), dx = me.x - px, dz = me.z - pz, d = Math.hypot(dx, dz); if (d < R && d > 1e-5) { me.x = px + dx / d * R; me.z = pz + dz / d * R; } }
   for (const c of CARS.values()) {
@@ -178,7 +178,7 @@ function actionsFor(tg) {
       if ((tg.slot === 'seatD' && c.driver) || (tg.slot === 'seatP' && c.pass)) { A.m1 = bad(t('seatTaken')); break; }
       if (tg.slot === 'engine' && MOBO_SLOTS.some(s => c.slots[s])) { A.m1 = bad(t('moboFirst')); break; }
       if (slotFor(pl, p, me.sel) == null) { A.m1 = bad(BIG[p.kind] ? t('handsFull') : t('invFull')); break; }
-      if (tg.slot === 'hood' || (tg.slot === 'trunk' && !frame(MODELS[c.model]).bed)) A.m1 = { txt: t('aLid', partName(p)), lid: 1 };
+      if (tg.slot === 'hood' || tg.slot === 'doorL' || tg.slot === 'doorR' || (tg.slot === 'trunk' && !frame(MODELS[c.model]).bed)) A.m1 = { txt: t('aLid', partName(p)), lid: 1 };
       else A.m1 = { txt: t('aRemove', partName(p, true)), fn: () => act({ type: 'remove', car: c.id, slot: tg.slot, i: me.sel }) };
       break;
     }
@@ -203,6 +203,7 @@ function actionsFor(tg) {
     case 'sell': if (a) A.f = { txt: t('aSell', sellPrice(a)), fn: () => { const v = sellPrice(a); money += v; act({ type: 'del', part: a.id }); toast(t('sold', v)); sfx('cash', .6); } }; else A.f = bad(t('sellHint')); break;
     case 'paint': A.m1 = A.f = { txt: t('aPaint'), fn: () => { const c = nearestCar(me.x, me.z, 14); c ? openPaint(c) : toast(t('noCarNear')); } }; break;
     case 'hotel': A.f = { txt: t('aHotel'), fn: () => { if (!IS_HOST) return toast(t('onlyHost')); tod = .29; netBroadcast({ m: 'tod', tod }); saveGame(); fade(); toast(t('morning')); } }; break;
+    case 'pc': A.m1 = A.f = { txt: t('aPc', money$(CAR_PRICE)), fn: () => { if (money < CAR_PRICE) return toast(t('noMoney')); money -= CAR_PRICE; act({ type: 'buycar' }); toast(t('carBought')); sfx('cash', .6); } }; break;
     case 'food': A.f = { txt: t('aFood'), fn: () => { if (money < 15) return toast(t('noMoney')); money -= 15; toast(t('snack')); } }; break;
     case 'ctl': A.m1 = { txt: t('ctl_' + tg.c), fn: () => carCtl(tg.car, tg.c) }; if (tg.c === 'gear') A.m2 = { txt: '', fn: () => carCtl(tg.car, 'gear', true) }; break;
   }
@@ -238,7 +239,7 @@ function carCtl(c, what, alt) {
   const s = carStats(c);
   if (what === 'key') { if (c.eng) { c.eng = 0; sfx('click', .5); } else if (!cranking) { cranking = .9; sfx('crank', .6); } }
   else if (what === 'hb') { c.hb = c.hb ? 0 : 1; sfx('click', .5); }
-  else if (what === 'lights') { c.lt = c.lt ? 0 : 1; sfx('click', .4); }
+  else if (what === 'lights') { c.lt = ((c.lt || 0) + 1) % 3; sfx('click', .4); }
   else if (what === 'horn') horn();
   else if (what === 'gear') {
     if (!s.gb) return toast(t('noGearbox')); if (!s.shifter) return toast(t('noShifter'));
@@ -253,7 +254,7 @@ function drive(dt) {
   const c = CARS.get(me.car); if (!c) return;
   if (cranking > 0) { cranking -= dt; const b = part(c, 'battery'); if (b) b.spec.charge = Math.max(0, b.spec.charge - 3 * dt);
     if (cranking <= 0) { cranking = 0; if (tryStart(c)) { c.eng = 1; toast(t('started')); sfx('start', .7); } } }
-  const inp = { th: K.KeyW || K.ArrowUp ? 1 : 0, br: K.KeyS || K.ArrowDown ? 1 : 0, st: ((K.KeyD || K.ArrowRight) ? 1 : 0) - ((K.KeyA || K.ArrowLeft) ? 1 : 0), boost: K.ShiftLeft || K.ShiftRight, hb: K.Space };
+  const inp = { th: K.KeyW || K.ArrowUp ? 1 : 0, br: K.KeyS || K.ArrowDown ? 1 : 0, st: ((K.KeyD || K.ArrowRight) ? 1 : 0) - ((K.KeyA || K.ArrowLeft) ? 1 : 0), boost: K.ShiftLeft || K.ShiftRight, hb: 0 };
   if (!part(c, 'steer') && inp.st && Math.random() < dt) toast(t('noWheel'));
   const x0 = c.x, z0 = c.z; stepCar(c, inp, dt); collideCar(c, dt); hitAnimals(c);
   const d = Math.hypot(c.x - x0, c.z - z0); if (onRoad(c.x, c.z) && c.eng) { distAcc += d; if (distAcc > 25) { money += 1; distAcc -= 25; } }

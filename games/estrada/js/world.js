@@ -4,7 +4,8 @@
 const CH = 300, ROAD_HW = 7;
 const CHUNKS = new Map(), INFO = new Map();
 let S, sun, hemi, WSEED = 1, ground, STARS, UFO = null, ufoT = 30;
-const LAMP_N = 4, lampPool = [];
+const LAMP_N = 6, lampPool = [], FELLED = new Set();
+const BULB = new T.MeshBasicMaterial({ color: 0x777766 });
 function srand(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 const chunkOf = z => Math.floor(z / CH);
 const LOT_MODELS = {
@@ -14,8 +15,12 @@ const LOT_MODELS = {
   hotel: ['mustango', 'kaiju', 'hylux', 'escania', 'sivik', 'besouro', 'supro'],
   pista: ['kaiju', 'supro', 'furacao', 'cavallo', 'mustango'],
   vazio: ['uno', 'gol', 'celta', 'paliu', 'kombo', 'besouro', 'hylux', 'robin'],
+  piscina: ['sivik', 'mustango', 'paliu', 'multiplo', 'gol'],
+  lixao: ['uno', 'gol', 'celta', 'kombo', 'besouro', 'robin', 'pilula', 'escania', 'hylux', 'paliu'],
+  pcshop: ['celta', 'sivik', 'uno'],
+  fazenda: ['hylux', 'escania', 'kombo', 'besouro'],
 };
-const TYPE_W = [['vazio', 40], ['posto', 14], ['mec', 10], ['rest', 11], ['hotel', 9], ['pista', 6]];
+const TYPE_W = [['vazio', 34], ['posto', 13], ['mec', 9], ['rest', 9], ['hotel', 7], ['pista', 5], ['piscina', 7], ['lixao', 7], ['pcshop', 5], ['fazenda', 6]];
 // layout de cada tipo em coordenadas locais: u = distância do eixo da estrada (para o lado s), v = ao longo de z a partir do centro do trecho
 // spots: [u, v, direção] ('in' = de frente para a estrada, 'fwd' = sentido -z)
 const LAYOUT = {
@@ -26,6 +31,10 @@ const LAYOUT = {
   hotel: { lot: [9, 64, -36, 36], spots: [[26, -30, 'in'], [26, -24, 'in'], [26, -18, 'in'], [26, 18, 'in'], [26, 24, 'in']], loose: [12, 38, -10, 10, 5], sign: 'spot_hotel' },
   pista: { lot: [9, 56, 12, 42], spots: [[18, 28, 'fwd'], [25, 28, 'fwd'], [32, 28, 'fwd'], [39, 28, 'fwd'], [46, 28, 'fwd']], loose: [12, 54, 34, 41, 5], sign: 'spot_pista' },
   vazio: { lot: null, spots: [], loose: [10, 16, -100, 100, 0] },
+  piscina: { lot: [9, 62, -34, 34], spots: [[17, -27, 'in'], [17, -21, 'in'], [17, 21, 'in'], [17, 27, 'in']], loose: [44, 60, 16, 32, 4], sign: 'spot_piscina' },
+  lixao: { lot: [9, 82, -62, 62], col: 0x6b5a45, spots: [[24, -46, 'in'], [26, -30, 'fwd'], [42, -52, 'back'], [56, -36, 'in'], [30, 30, 'fwd'], [48, 22, 'in'], [64, 42, 'back'], [72, -8, 'in']], loose: [14, 80, -60, 60, 16], sign: 'spot_lixao', junk: 1 },
+  pcshop: { lot: [9, 50, -24, 24], spots: [[20, -18, 'in'], [20, 18, 'in']], loose: [12, 30, -8, 8, 3], sign: 'spot_pc', pc: 1 },
+  fazenda: { lot: [9, 40, -18, 18], col: 0x7a6a4a, spots: [[20, -10, 'in'], [20, 10, 'in']], loose: [26, 38, -14, 14, 3], sign: 'spot_fazenda' },
 };
 function chunkInfo(k) {
   if (INFO.has(k)) return INFO.get(k);
@@ -39,7 +48,7 @@ function chunkInfo(k) {
   for (const [u, v, d] of L.spots) { const [x, z] = toW(u, v); I.spots.push([x, z, hd(d), LOT_MODELS[type][r() * LOT_MODELS[type].length | 0]]); }
   if (type === 'vazio' && r() < .45) { const v = (r() - .5) * 200, d = r() < .5 ? 'fwd' : 'back'; const [x, z] = toW(11.5, v); I.spots.push([x, z, hd(d), LOT_MODELS.vazio[r() * 8 | 0]]); I.loose = [9.5, 16, v - 8, v + 8, 2]; }
   if (r() < .5 && type !== 'garagem') { const rs = -s, v = (r() - .5) * 220; I.radars.push({ id: 'r' + k, x: rs * 9, z: zc + v, s: rs }); }
-  I.anim = !['garagem', 'pista'].includes(type) && k < -2 && r() < .38;
+  I.anim = type === 'fazenda' || (!['garagem', 'pista'].includes(type) && k < -2 && r() < .38);
   if (type === 'pista') { const P = (u, v) => toW(u, v); I.track = { start: P(60, 0), cps: [P(110, -130), P(160, 0), P(110, 130)] }; }
   INFO.set(k, I); return I;
 }
@@ -108,16 +117,21 @@ function buildChunk(k) {
   // estrada e acostamento
   { const sh = new T.Mesh(new T.PlaneGeometry(22, CH), mat(0x6e6a60)); sh.rotation.x = -Math.PI / 2; sh.position.set(0, .01, zc); G.add(sh);
     const t = TEX.hw.clone(); t.needsUpdate = true; t.repeat.set(1, CH / 14); const rd = new T.Mesh(new T.PlaneGeometry(14, CH), new T.MeshLambertMaterial({ map: t })); rd.rotation.x = -Math.PI / 2; rd.position.set(0, .02, zc); G.add(rd);
-    for (let v = -CH / 2; v < CH / 2; v += 50) [-1, 1].forEach(sd => box(.12, .8, .12, 0xeeeeee, sd * 10.5, .4, zc + v, G)); }
+    for (let v = -CH / 2; v < CH / 2; v += 50) [-1, 1].forEach(sd => box(.12, .8, .12, 0xeeeeee, sd * 10.5, .4, zc + v, G));
+    for (let v = -CH / 2 + 15, i = 0; v < CH / 2; v += 60, i++) { const sd = i % 2 ? 1 : -1, x = sd * 10.2, z = zc + v;
+      box(.22, 8, .22, 0x6a6e74, x, 4, z, G); box(2.6, .14, .14, 0x6a6e74, x - sd * 1.3, 8, z, G); box(.7, .12, .35, 0x3a3d42, x - sd * 2.5, 7.9, z, G); box(.6, .05, .28, BULB, x - sd * 2.5, 7.82, z, G);
+      solid(x, z, .15, .15); C.lamps.push([x - sd * 2.5, z]); } }
   const L = I.L;
-  if (L.lot) pavedU(L.lot[0], L.lot[1], L.lot[2], L.lot[3]);
+  if (L.lot) pavedU(L.lot[0], L.lot[1], L.lot[2], L.lot[3], L.col);
   if (L.sign) sign3(t(L.sign), '#1b5fb8', '#ffd000', X(10.8), 6, Z(L.lot[2] - 3), 0, 4.5, G);
   switch (I.type) {
     case 'garagem': {
       shedU(26, 46, -11, 11, 5, 0xb8a890); lbl(t('spot_garagem'), '#333', '#ffb020', 8, 1, 26, 4.4, 0);
       inter(box(.8, 1.2, .6, 0x2e6fd0, X(44.5), .6, Z(9), G), 'charger'); solid(X(44.5), Z(9), .4, .3);
       inter(box(.5, 1, .5, 0x9aa3b2, X(44.5), .5, Z(-9), G), 'tap'); solid(X(44.5), Z(-9), .25, .25);
-      box(1, 1, 3, 0x6b4a2a, X(45), .5, Z(4), G); solid(X(45), Z(4), .5, 1.5); lamp(20, 0); break;
+      box(1, 1, 3, 0x6b4a2a, X(45), .5, Z(4), G); solid(X(45), Z(4), .5, 1.5); lamp(20, 0);
+      const pc = new T.Group(); pc.position.set(X(44.6), 0, Z(-4)); G.add(pc); box(.8, .75, 1.6, 0x5a3a28, 0, .375, 0, pc); box(.08, .45, .7, 0x111111, 0, 1.05, 0, pc); box(.04, .38, .62, 0x2a6fd0, -s * .05, 1.05, 0, pc); box(.3, .45, .2, 0x2a2c33, 0, .97, .55, pc);
+      label('PC', '#111', '#4ade80', .5, .2, X(44.1), 1.45, Z(-4), faceRoad, G); inter(pc, 'pc'); solid(X(44.6), Z(-4), .4, .8); break;
     }
     case 'posto': {
       [[18, -12], [36, -12], [18, 12], [36, 12]].forEach(([u, v]) => { box(.5, 5.4, .5, 0xdddddd, X(u), 2.7, Z(v), G); solid(X(u), Z(v), .3, .3); });
@@ -153,6 +167,31 @@ function buildChunk(k) {
       lbl(t('spot_hotel') + ' ESTRADA', '#1a1a3a', '#ffd34d', 14, 2, 41.8, 13.6, 0);
       inter(box(.8, 1.1, 3, 0x7a5030, X(41.4), .55, Z(0), G), 'hotel'); lamp(26, 0); break;
     }
+    case 'piscina': {
+      bldU(44, 60, -14, 14, 4, 0xe8f0f4); lbl(t('spot_piscina'), '#1aa0d8', '#fff', 8, 1.1, 44, 3.4, 0);
+      box(20, .3, 22, 0xd8d0c0, X(32), .15, Z(0), G); const w = new T.Mesh(new T.PlaneGeometry(16, 18), new T.MeshPhongMaterial({ color: 0x2aa8e0, shininess: 120, transparent: true, opacity: .85 })); w.rotation.x = -Math.PI / 2; w.position.set(X(32), .32, Z(0)); G.add(w);
+      solid(X(32), Z(0), 10, 11); box(.6, .5, 3, 0xffffff, X(24), .55, Z(-7), G);
+      for (let i = 0; i < 4; i++) { box(.7, .3, 1.9, 0xf2f2f2, X(46 + i * 0), .3, Z(-26 + i * 3.2), G); box(.7, .5, .3, 0xf2f2f2, X(46), .5, Z(-26.8 + i * 3.2), G); }
+      [[48, 20], [56, 20]].forEach(([u, v]) => { box(.12, 2.4, .12, 0xdddddd, X(u), 1.2, Z(v), G); const um = new T.Mesh(new T.ConeGeometry(1.6, .6, 8), mat(0xe8c020)); um.position.set(X(u), 2.6, Z(v)); G.add(um); });
+      lamp(28, -16); lamp(28, 16); break;
+    }
+    case 'lixao': {
+      for (let i = 0; i < 14; i++) { const u = 14 + r() * 66, v = (r() - .5) * 120; if (Math.abs(v) < 6) continue; const h = .8 + r() * 2.5, c = [0x4a4a42, 0x5a4a3a, 0x3a4a3a, 0x6a5a4a][r() * 4 | 0], b = box(2 + r() * 4, h, 2 + r() * 4, c, X(u), h / 2, Z(v), G); b.rotation.y = r() * 3; }
+      for (let v = -62; v <= 62; v += 4) { box(.1, 2, .1, 0x777777, X(82), 1, Z(v), G); } box(.04, 1.6, 124, 0x8a8f96, X(82), 1.1, Z(0), G); solid(X(82), Z(0), .2, 62);
+      const crane = new T.Group(); crane.position.set(X(70), 0, Z(-50)); G.add(crane); box(1.2, 9, 1.2, 0xe8c020, 0, 4.5, 0, crane); const arm = box(12, .6, .6, 0xe8c020, -s * 5, 9, 0, crane); solid(X(70), Z(-50), .6, .6);
+      lamp(40, 0); break;
+    }
+    case 'pcshop': {
+      bldU(32, 48, -10, 10, 5, 0x2a2d31); box(16.4, .6, 20.4, 0x4ade80, X(40), 5, Z(0), G); lbl(t('spot_pc'), '#111', '#4ade80', 9, 1.2, 32, 4.2, 0);
+      const ct = box(.6, 1.1, 4, 0x3a3d44, X(31.4), .55, Z(0), G); inter(ct, 'shop', { f: 'pc', d: [X(29), Z(3)] }); box(.05, 1.2, 3, GLASS, X(31.8), 2.2, Z(0), G); lamp(20, 0); break;
+    }
+    case 'fazenda': {
+      bldU(50, 70, -12, 12, 7, 0xa02a20); const roof = box(21, .5, 25, 0x5a2a20, X(60), 7.6, Z(0), G); box(.2, 4, 6, 0xf2f2f2, X(49.9), 2, Z(0), G);
+      for (let v = -120; v <= 120; v += 6) [44, 130].forEach(u => box(.15, 1.2, .15, 0x8a5a2b, X(u), .6, Z(v), G));
+      [44, 130].forEach(u => [.5, 1].forEach(y => box(.06, .1, 240, 0x8a5a2b, X(u), y, Z(0), G)));
+      for (let i = 0; i < 6; i++) { const hb = new T.Mesh(CY(.7, .7, 1.2, 12), mat(0xd8b44a)); hb.rotation.z = Math.PI / 2; hb.position.set(X(36 + (i % 3) * 1.5), .7, Z(-14 + (i / 3 | 0) * 1.6)); G.add(hb); }
+      lamp(30, 0); break;
+    }
     case 'pista': {
       pavedU(9, 60, -6, 6);
       const ov = [], P = (u, v) => [X(u), Z(v)];
@@ -187,10 +226,23 @@ function buildChunk(k) {
   if (I.type === 'pista') avoid.push(urect(I, 5, 185, -140, 140));
   for (const sp of I.spots) avoid.push([sp[0] - 6, sp[1] - 6, sp[0] + 6, sp[1] + 6]);
   { const N = 170, tr = new T.InstancedMesh(CY(.18, .25, 2.4, 6), mat(0x6b4a2a), N), cr = new T.InstancedMesh(new T.IcosahedronGeometry(1.6, 0), mat(0x3d7a35), N), d = new T.Object3D(); let n = 0;
+    C.trees = []; C.tr = tr; C.cr = cr;
     for (let q = 0; q < 600 && n < N; q++) { const x = (r() - .5) * 520, z = k * CH + r() * CH; if (Math.abs(x) < 14 || avoid.some(a => x > a[0] && x < a[2] && z > a[1] && z < a[3])) continue; const sc = .8 + r() * .8;
-      d.position.set(x, 1.2 * sc, z); d.scale.set(sc, sc, sc); d.updateMatrix(); tr.setMatrixAt(n, d.matrix); d.position.y = 3.2 * sc; d.updateMatrix(); cr.setMatrixAt(n, d.matrix); solid(x, z, .3, .3); n++; }
+      C.trees.push([x, z, sc]); treeMatrix(C, n, FELLED.has(k + ':' + n)); if (!FELLED.has(k + ':' + n)) C.cols.push({ x, z, hw: .3, hl: .3, tree: n, k }); n++; }
     tr.count = cr.count = n; G.add(tr, cr); }
   S.add(G); CHUNKS.set(k, C); return C;
+}
+// árvore em pé ou caída (deitada na direção da estrada)
+const TD = new T.Object3D();
+function treeMatrix(C, i, down) {
+  const [x, z, sc] = C.trees[i], fx = x > 0 ? -1 : 1;
+  if (!down) { TD.rotation.set(0, 0, 0); TD.scale.set(sc, sc, sc); TD.position.set(x, 1.2 * sc, z); TD.updateMatrix(); C.tr.setMatrixAt(i, TD.matrix); TD.position.y = 3.2 * sc; TD.updateMatrix(); C.cr.setMatrixAt(i, TD.matrix); }
+  else { TD.rotation.set(0, 0, -fx * Math.PI / 2); TD.scale.set(sc, sc, sc); TD.position.set(x + fx * 1.2 * sc, .25 * sc, z); TD.updateMatrix(); C.tr.setMatrixAt(i, TD.matrix); TD.position.x = x + fx * 3.2 * sc; TD.position.y = 1.1 * sc; TD.updateMatrix(); C.cr.setMatrixAt(i, TD.matrix); }
+  C.tr.instanceMatrix.needsUpdate = C.cr.instanceMatrix.needsUpdate = true;
+}
+function fellTree(k, i) {
+  const key = k + ':' + i; if (FELLED.has(key)) return false; FELLED.add(key);
+  const C = CHUNKS.get(k); if (C && C.trees[i]) { treeMatrix(C, i, true); C.cols = C.cols.filter(c => !(c.tree === i)); } return true;
 }
 function dropChunk(k) {
   const C = CHUNKS.get(k); if (!C) return; S.remove(C.g);
@@ -208,7 +260,7 @@ function updChunks(z, rad) {
   L.sort((a, b) => Math.hypot(a[0] - cam.position.x, a[1] - cam.position.z) - Math.hypot(b[0] - cam.position.x, b[1] - cam.position.z));
   lampPool.forEach((l, i) => { const p = L[i]; if (p) l.position.set(p[0], 5.6, p[1]); else l.position.set(0, -50, 0); });
 }
-function resetWorld(seed) { for (const k of [...CHUNKS.keys()]) dropChunk(k); INFO.clear(); WSEED = seed; }
+function resetWorld(seed) { for (const k of [...CHUNKS.keys()]) dropChunk(k); INFO.clear(); FELLED.clear(); WSEED = seed; }
 
 function buildWorld(scene) {
   S = scene; TEX = { hw: roadTex('hw'), track: roadTex('track') };
@@ -256,6 +308,6 @@ function setDayTime(tod) {
   const far = [500, 800, 1100][OPT.view] || 800;
   S.background = sky; S.fog = S.fog || new T.Fog(0, 200, 900); S.fog.color.copy(sky); S.fog.near = far * .2 + day * far * .2; S.fog.far = far * .55 + day * far * .5;
   hemi.intensity = .16 + day * .87; sun.intensity = day * .75; sun.position.set(cam.position.x + Math.cos(tod * Math.PI * 2) * 150, 40 + Math.max(0, s) * 150, cam.position.z + 60);
-  lampPool.forEach(l => l.intensity = day < .4 ? 1.4 : 0);
+  lampPool.forEach(l => l.intensity = day < .4 ? 1.6 : 0); BULB.color.setHex(day < .4 ? 0xfff2c0 : 0x777766);
   return day;
 }

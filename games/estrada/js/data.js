@@ -87,7 +87,7 @@ const MODELS = {
   // meme raro: Vectra 95 com motor que é uma placa-mãe LGA1155 e bateria que é uma fonte de PC
   vecao: { n: 'Vecão 1155', cls: 'meme', shape: 'sedan', L: 4.48, W: 1.7, H: .6, cl: 2.1, ch: .53, co: .3, rh: .18, mass: 1150, cd: .29,
            eng: { n: 'Placa-mãe LGA1155', mobo: 1, tq: 40, rpm: 9000, cyl: 0, c: 0x1f6b2e, cons: 0, fuel: 'energia' }, gb: 'g5', wheel: { r: .3, w: .2, grip: 6, rim: 0xc8c8c8, spk: 5 },
-           col: 0x3c5a48, seat: 0x2a2c33, sw: 0x1d1d1f, bump: 'p', light: 'rect', bat: 160, psu: 1, tankL: 60 },
+           col: 0x3c5a48, seat: 0x2a2c33, sw: 0x1d1d1f, bump: 'p', light: 'rect', bat: 90, psu: 1, tankL: 60, noSlots: ['tank', 'radiator'] },
 };
 for (const k in MODELS) { const m = MODELS[k]; m.key = k; if (!m.wh) m.wh = [['wFL', -1, -.32], ['wFR', 1, -.32], ['wRL', -1, .31], ['wRR', 1, .31]]; }
 MODELS.escania.wh = [['wFL', -1, -.36], ['wFR', 1, -.36], ['wRL', -1, .26], ['wRR', 1, .26]];
@@ -103,7 +103,7 @@ function originalSpec(m, kind) {
   switch (kind) {
     case 'motor': { const e = { ...m.eng, fuel: m.eng.fuel || 'gasolina' }; if (!e.mobo) e.oil = fl(m.cls === 'caminhao' ? 20 : 4, 3, 'oleo'); return e; }
     case 'cambio': return { gb: m.gb };
-    case 'bateria': return { cap: m.bat, charge: m.bat * .8, psu: m.psu ? 1 : 0, n: m.psu ? 'Fonte ATX 500W' : null };
+    case 'bateria': return m.psu ? { ...PC.psu[0], charge: PC.psu[0].cap * .8 } : { cap: m.bat, charge: m.bat * .8, psu: 0, n: null };
     case 'tanque': return { fl: fl(m.tankL, m.tankL * .3, m.eng.fuel === 'diesel' ? 'diesel' : 'gasolina') };
     case 'radiador': return { fl: fl(m.cls === 'caminhao' ? 18 : 6, 4, 'agua'), cooler: m.eng.mobo ? 1 : 0 };
     case 'roda': return { ...m.wheel };
@@ -115,14 +115,22 @@ function originalSpec(m, kind) {
     case 'aerofolio': return { st: m.spoiler || 'duck' };
     case 'escape': return { pow: m.cls === 'super' || m.cls === 'esportivo' ? .08 : 0, tips: m.cls === 'super' ? 2 : 1 };
     case 'capo': return { scoop: m.cls === 'esportivo' ? 1 : 0, stripe: m.stripe || 0 };
-    case 'processador': return { n: 'Core i7-2600K', p: 140 };
-    case 'memoria': return { n: 'DDR3 4GB', p: 45 };
-    case 'placavideo': return { n: 'GTX 560 Ti', p: 180 };
+    case 'processador': return { ...PC.cpu[0] };
+    case 'memoria': return { ...PC.ram[0] };
+    case 'placavideo': return { ...PC.gpu[0] };
     default: return {};
   }
 }
 
-const PRIMER = 0x8d9196;
+const PRIMER = 0x8d9196, CAR_PRICE = 500;
+// peças do Vecão: p = potência que somam ao "motor" placa-mãe, w = watts que a fonte precisa dar
+const PC = {
+  cpu: [{ n: 'Core 2 Duo E8400', p: 60, w: 65, $: 400 }, { n: 'Core i7-2600K', p: 140, w: 95, $: 1500 }, { n: 'Ryzen 9 9950X3D', p: 260, w: 170, $: 5200 }, { n: 'Xeon NV2', p: 300, w: 350, $: 6500 }],
+  ram: [{ n: 'DDR2 2GB', p: 30, w: 5, $: 150 }, { n: 'DDR4 8GB', p: 55, w: 5, $: 450 }, { n: 'DDR5 32GB', p: 90, w: 5, $: 1100 }],
+  gpu: [{ n: 'GT 1030', p: 50, w: 30, $: 350 }, { n: 'RTX 2060', p: 160, w: 160, $: 2200 }, { n: 'RTX 5090', p: 380, w: 575, $: 9000 }],
+  psu: [{ n: 'Fonte 350W', w: 350, cap: 90, psu: 1, $: 250 }, { n: 'Fonte 600W', w: 600, cap: 150, psu: 1, $: 700 }, { n: 'Fonte 1000W', w: 1000, cap: 250, psu: 1, $: 1600 }],
+};
+const pcSpec = o => { const { $, ...r } = o; return r; };
 const SHOP = [
   { cat: 'catEngine', kind: 'motor', price: 1400, spec: { n: '1.0 8V', tq: 90, rpm: 6000, cyl: 3, c: 0x9a9a9a, cons: .065, fuel: 'gasolina', oil: { cap: 4, amt: 4, ft: 'oleo' } } },
   { cat: 'catEngine', kind: 'motor', price: 2900, spec: { n: '1.6 16V', tq: 155, rpm: 6500, cyl: 4, c: 0x2a6fd0, cons: .09, fuel: 'gasolina', oil: { cap: 4, amt: 4, ft: 'oleo' } } },
@@ -154,12 +162,17 @@ const SHOP = [
   { cat: 'catOther', kind: 'galao', price: 50, spec: { fl: { cap: 20, amt: 0, ft: null } } },
   { cat: 'catOther', kind: 'lata', price: 110, spec: { fl: { cap: 4, amt: 4, ft: 'oleo' } } },
   { cat: 'catOther', kind: 'garrafa', price: 8, spec: { fl: { cap: 2, amt: 2, ft: 'agua' } } },
+  ...PC.cpu.map(o => ({ cat: 'catPc', kind: 'processador', price: o.$, spec: pcSpec(o) })),
+  ...PC.ram.map(o => ({ cat: 'catPc', kind: 'memoria', price: o.$, spec: pcSpec(o) })),
+  ...PC.gpu.map(o => ({ cat: 'catPc', kind: 'placavideo', price: o.$, spec: pcSpec(o) })),
+  ...PC.psu.map(o => ({ cat: 'catPc', kind: 'bateria', price: o.$, spec: { ...pcSpec(o), charge: o.cap } })),
+  { cat: 'catPc', kind: 'motor', price: 6000, spec: { n: 'Placa-mãe LGA1155', mobo: 1, tq: 40, rpm: 9000, cyl: 0, c: 0x1f6b2e, cons: 0, fuel: 'energia' } },
 ];
 
 // líquido de uma peça (null = não leva líquido)
 function fluidOf(p) { if (!p || !p.spec) return null; if (p.spec.fl) return p.spec.fl; if (p.kind === 'motor' && p.spec.oil) return p.spec.oil; return null; }
 function partValue(p) {
-  const s = p.spec || {};
+  const s = p.spec || {}; if (s.n) { const it = SHOP.find(x => x.kind === p.kind && x.spec.n === s.n); if (it) return it.price; }
   switch (p.kind) {
     case 'motor': return s.mobo ? 3000 : Math.round(s.tq * 18 + (s.turbo ? 900 : 0));
     case 'cambio': return { g3: 250, g4: 550, g5: 900, g6: 2200, g7: 4200, g8: 3500 }[s.gb] || 700;

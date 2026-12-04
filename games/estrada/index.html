@@ -14,6 +14,7 @@ canvas{display:block}
 #prompt{left:0;right:0;top:56%;text-align:center;font-size:16px;font-weight:600;color:var(--ac);line-height:1.5}#prompt .bad{color:#f99}
 #holdbar{left:50%;top:61%;width:180px;margin-left:-90px;height:7px;background:#0008;border-radius:4px;overflow:hidden;display:none}
 #holdfill{height:100%;width:0;background:var(--ac)}
+#big-msg{position:fixed;left:0;right:0;top:32%;text-align:center;font:900 64px system-ui;color:#ff3b30;text-shadow:0 4px 0 #000;opacity:0;transition:opacity .4s;pointer-events:none;z-index:30}
 #toast{left:0;right:0;top:70px;text-align:center;font-size:17px;opacity:0;transition:opacity .3s}
 #money{top:10px;left:12px;font-size:16px;font-weight:600}
 #roomtag{top:32px;left:12px;font-size:13px;color:var(--ac);pointer-events:auto;user-select:text}
@@ -61,7 +62,7 @@ button:disabled{opacity:.45;cursor:default}.gb small{display:block;opacity:.75;f
 <body>
 <div id="hud">
   <div class="h" id="cross"></div><div class="h" id="prompt"></div><div class="h" id="holdbar"><div id="holdfill"></div></div>
-  <div class="h" id="toast"></div><div class="h" id="money"></div><div class="h" id="roomtag"></div>
+  <div id="big-msg"></div><div class="h" id="toast"></div><div class="h" id="money"></div><div class="h" id="roomtag"></div>
   <div class="h" id="big"></div><div class="h" id="inv"></div><div class="h" id="lap"></div><div class="h" id="chatlog"></div>
   <div class="h" id="dash"><div class="row"><div><span id="dsp">0</span> km/h</div><div id="dgear">N</div></div>
     <div class="bar"><i id="drpm"></i></div>

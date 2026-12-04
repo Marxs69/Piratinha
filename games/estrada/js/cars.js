@@ -2,6 +2,8 @@
 const part = (car, s) => car.slots[s] ? PARTS.get(car.slots[s]) : null;
 const BAY = ['engine', 'gearbox', 'battery', 'radiator', 'cpu', 'ram1', 'ram2', 'gpu'];
 const lidOf = m => m.rear && !m.bed ? 'trunk' : 'hood';
+const LIDS = ['hood', 'trunk', 'doorL', 'doorR'], MAP_HW = 1500;
+let edgeT = 0; function edgeMsg() { if (performance.now() > edgeT) { edgeT = performance.now() + 4000; toast(t('mapEdge')); } }
 // o compartimento do motor está acessível? (sem tampa ou tampa aberta)
 const bayOpen = c => { const l = lidOf(MODELS[c.model]); return !c.slots[l] || ((c.lids && c.lids[l]) || 0) > .5; };
 
@@ -13,10 +15,13 @@ function carStats(car) {
   const wr = src.length ? src.reduce((a, w) => a + w.p.spec.r, 0) / src.length : m.wheel.r;
   const mobo = eng && eng.spec.mobo;
   let tq = eng ? eng.spec.tq : 0;
-  if (mobo) { const cpu = part(car, 'cpu'), gpu = part(car, 'gpu'), rams = ['ram1', 'ram2'].filter(s => part(car, s)).length; tq = cpu && rams ? 40 + cpu.spec.p * .9 + rams * 55 + (gpu ? gpu.spec.p * 1.1 : 0) : 0; }
+  let watts = 0;
+  if (mobo) { const cpu = part(car, 'cpu'), gpu = part(car, 'gpu'), rams = ['ram1', 'ram2'].map(s => part(car, s)).filter(Boolean);
+    tq = cpu && rams.length ? 40 + cpu.spec.p * .9 + rams.reduce((a, r) => a + (r.spec.p || 45), 0) + (gpu ? gpu.spec.p * 1.1 : 0) : 0;
+    watts = 50 + (cpu ? cpu.spec.w || 95 : 0) + (gpu ? gpu.spec.w || 150 : 0) + rams.length * 5; }
   let mass = m.mass; if (eng && !mobo) mass += (eng.spec.tq - m.eng.tq) * .25;
   return {
-    m, eng, mobo, gb: gbp ? GB[gbp.spec.gb] : null, tank: part(car, 'tank'), bat: part(car, 'battery'), rad: part(car, 'radiator'),
+    m, eng, mobo, watts, gb: gbp ? GB[gbp.spec.gb] : null, tank: part(car, 'tank'), bat: part(car, 'battery'), rad: part(car, 'radiator'),
     tq: tq * (1 + (ex ? ex.spec.pow : -.04)) * (.75 + .25 * (car.hp == null ? 100 : car.hp) / 100), rpmMax: eng ? eng.spec.rpm : 6000,
     cons: eng ? eng.spec.cons : 0, turbo: eng && (eng.spec.turbo || eng.spec.blower || (mobo && part(car, 'gpu'))), grip, wr, missing: ws.length - have.length,
     missF: ws.filter(w => FRONT_WHEELS[w.slot] && !w.p).length, ws, steer: !!part(car, 'steer'), shifter: !!part(car, 'shifter'),
@@ -29,7 +34,7 @@ function engineFault(car, s) {
   if (!s.eng) return 'noEngine';
   if ((car.hp == null ? 100 : car.hp) <= 0) return 'wrecked';
   if (!s.bat) return 'noBattery';
-  if (s.mobo) { if (!part(car, 'cpu')) return 'noCpu'; if (!part(car, 'ram1') && !part(car, 'ram2')) return 'noRam'; if (s.bat.spec.charge < 1) return 'batDead'; return null; }
+  if (s.mobo) { if (!s.bat.spec.psu) return 'needPsu'; if (!part(car, 'cpu')) return 'noCpu'; if (!part(car, 'ram1') && !part(car, 'ram2')) return 'noRam'; if (s.watts > (s.bat.spec.w || 0)) return 'weakPsu'; if (s.bat.spec.charge < 1) return 'seco'; return null; }
   if (!s.tank) return 'noTank';
   const f = s.tank.spec.fl; if (f.amt <= .05) return 'noFuel';
   if (f.ft !== s.eng.spec.fuel) return 'wrongFuel';
@@ -48,7 +53,7 @@ function stepCar(car, inp, dt) {
   const fx = Math.sin(car.h), fz = -Math.cos(car.h), rx = Math.cos(car.h), rz = Math.sin(car.h);
   let vf = car.vx * fx + car.vz * fz, vl = car.vx * rx + car.vz * rz;
   if (car.flip) { car.eng = 0; vf *= Math.exp(-4 * dt); vl *= Math.exp(-4 * dt); car.vx = fx * vf + rx * vl; car.vz = fz * vf + rz * vl; car.x += car.vx * dt; car.z += car.vz * dt; car.rpm = 0; return; }
-  if (car.eng) { const f = engineFault(car, s); if (f) { car.eng = 0; toast(t(f)); sfx('click', .4); } }
+  if (car.eng) { const f = engineFault(car, s); if (f) { car.eng = 0; if (f === 'seco') bigMsg(t('seco')); else toast(t(f)); sfx('click', .4); } }
   // câmbio automático (opção)
   if (OPT.auto && s.gb && car.eng) {
     const n = s.gb.r.length, vfa = car.vf || 0;
@@ -94,10 +99,11 @@ function stepCar(car, inp, dt) {
   const load = (.15 + .85 * th) * (.3 + .7 * rpm / s.rpmMax) * boost;
   if (car.eng && !s.mobo && s.tank) { const f = s.tank.spec.fl; f.amt = Math.max(0, f.amt - s.cons * load * (boost > 1 ? 1.4 : 1) * dt); }
   if (car.eng && !s.mobo) { const o = s.eng.spec.oil; if (o) o.amt = Math.max(0, o.amt - .0007 * load * dt); }
-  const w = s.rad && s.rad.spec.fl, cool = w && w.amt > .8 && w.ft === 'agua' ? 2.4 : s.mobo && s.rad ? 2 : .15;
+  const w = s.rad && s.rad.spec.fl, cool = s.mobo ? 2.4 : w && w.amt > .8 && w.ft === 'agua' ? 2.4 : .15;
   car.temp = cl((car.temp == null ? 20 : car.temp) + ((car.eng ? .5 + 1.6 * load : 0) - (car.temp > 20 ? cool * (car.temp > 90 || !car.eng ? 1 : .2) : 0)) * dt, 20, 130);
   if (car.eng && w && w.amt > 0) w.amt = Math.max(0, w.amt - .0015 * load * dt);
-  if (s.bat) s.bat.spec.charge = cl(s.bat.spec.charge + (s.mobo ? (car.eng ? -(.04 + .3 * th * boost) : 0) : car.eng ? .4 : 0) * dt - (car.lt ? .06 * dt : 0), 0, s.bat.spec.cap);
+  if (s.bat) s.bat.spec.charge = cl(s.bat.spec.charge + (s.mobo ? (car.eng ? -(.04 + .3 * th * boost) * s.watts / 300 : 0) : car.eng ? .4 : 0) * dt - (car.lt ? .05 * car.lt * dt : 0), 0, s.bat.spec.cap);
+  if (Math.abs(car.x) > MAP_HW) { car.x = Math.sign(car.x) * MAP_HW; car.vx = 0; edgeMsg(); }
   if (s.missing && sp > 2 && Math.random() < dt * 20) sparks(car);
 }
 
@@ -112,6 +118,8 @@ function collideCar(car, dt) {
       if (Math.abs(c.x - cx) > c.hw + r + 1 || Math.abs(c.z - cz) > c.hl + r + 1) continue;
       const px = cl(cx, c.x - c.hw, c.x + c.hw), pz = cl(cz, c.z - c.hl, c.z + c.hl); let dx = cx - px, dz = cz - pz, dd = Math.hypot(dx, dz);
       if (dd >= r) continue; if (dd < 1e-4) { dx = cx - c.x; dz = cz - c.z; dd = Math.hypot(dx, dz) || 1; }
+      if (c.tree != null) { const vn = -(car.vx * dx + car.vz * dz) / dd; if (vn > 4) { act({ type: 'tree', k: c.k, i: c.tree }); c.down = 1; crashDmg(car, i, dx / dd, dz / dd, vn * vn * .5); sfx('crash', .7); shake = Math.min(.8, shake + .4); car.vx *= .55; car.vz *= .55; continue; } }
+      if (c.down) continue;
       hit(car, i, dx / dd, dz / dd, r - dd, 0, 0, 1);
     }
     for (const o of CARS.values()) {
@@ -126,7 +134,10 @@ function collideCar(car, dt) {
       if (Math.abs(o.x - car.x) > 10 || Math.abs(o.z - car.z) > 14) continue;
       const om = MODELS[o.model], or = o.hw * .95, ohl = Math.max(0, o.hl - or);
       for (let j = 0; j < 3; j++) { const oz = o.z + (j - 1) * ohl, dx = cx - o.x, dz = cz - oz, dd = Math.hypot(dx, dz) || 1;
-        if (dd < r + or) hit(car, i, dx / dd, dz / dd, r + or - dd, 0, o.dir * o.v, Math.min(2, om.mass / m.mass)); }
+        if (dd >= r + or) continue; const nx = dx / dd, nz = dz / dd, vn = car.vx * nx + (car.vz - o.dir * o.v) * nz;
+        if (vn < -.4 && (o.pushT || 0) < performance.now()) { o.pushT = performance.now() + 250; const k = 1.7 * m.mass / (m.mass + om.mass), imp = -vn * k;
+          act({ type: 'push', i: o.i, vx: -nx * imp, vz: -nz * imp, yv: (Math.random() - .5) * imp * .4 }); }
+        hit(car, i, nx, nz, r + or - dd, 0, o.dir * o.v, Math.min(1, om.mass / m.mass) * .6); }
     }
   }
 }
@@ -159,6 +170,9 @@ function mountPart(car, slot) {
   if (slot === 'hood' || (slot === 'trunk' && !v.F.bed)) {
     const len = slot === 'hood' ? v.F.hl : v.F.rl, hz = ps[2] + (slot === 'hood' ? len / 2 : -len / 2), piv = new T.Group();
     piv.position.set(0, ps[1], hz); mesh.position.set(0, 0, ps[2] - hz); piv.add(mesh); piv.userData.mats = mesh.userData.mats; piv.userData.lid = slot === 'hood' ? 1 : -1; mesh = piv;
+  } else if (slot === 'doorL' || slot === 'doorR') { // porta: dobradiça na frente, abre para fora
+    const hz = ps[2] - v.F.dl / 2, piv = new T.Group(); piv.position.set(ps[0], ps[1], hz); mesh.position.set(0, 0, ps[2] - hz); piv.add(mesh);
+    piv.userData.mats = mesh.userData.mats; piv.userData.lid = slot === 'doorL' ? -1 : 1; piv.userData.axis = 'y'; mesh = piv;
   }
   if (slot.startsWith('light')) mesh.userData.isLight = 1;
   mesh.traverse(o => { if (!o.userData.t) o.userData.t = 'slot'; o.userData.car = car.id; o.userData.slot = slot; });
@@ -179,11 +193,11 @@ function updateCarVis(car, dt) {
   for (const s of WHEEL_SLOTS) { const w = v.slots[s]; if (!w) continue; w.visible = !car.flip; const p = part(car, s); w.userData.spin && p && (w.userData.spin.rotation.x -= (s.endsWith('L') ? -1 : 1) * vf * dt / p.spec.r); if (FRONT_WHEELS[s]) w.rotation.y = -car.steer; }
   const sw = v.slots.steer; if (sw && sw.userData.spin) sw.userData.spin.rotation.z = -car.steer * 4;
   const sh = v.slots.shifter; if (sh) { sh.rotation.x = car.gear > 0 ? (car.gear % 2 ? -.35 : .35) : car.gear < 0 ? .45 : 0; sh.rotation.z = car.gear > 0 ? (Math.ceil(car.gear / 2) - 2) * .2 : car.gear < 0 ? .3 : 0; }
-  for (const s of ['hood', 'trunk']) { const l = v.slots[s]; if (l && l.userData.lid) l.rotation.x = l.userData.lid * ((car.lids && car.lids[s]) || 0); }
+  for (const s of LIDS) { const l = v.slots[s]; if (l && l.userData.lid) l.rotation[l.userData.axis || 'x'] = l.userData.lid * ((car.lids && car.lids[s]) || 0); }
   v.ctl.hb.rotation.x = car.hb || car.hbOn ? .5 : 0; v.ctl.key.rotation.z = car.eng ? 1.2 : 0;
   v.tail.color.setHex(car.br || car.hb || car.hbOn ? 0xff2020 : car.lt ? 0xa01818 : 0x701010);
   const bat = part(car, 'battery'), on = car.lt && bat && bat.spec.charge > 1;
-  ['lightL', 'lightR'].forEach(s => { const l = v.slots[s]; if (l && l.userData.lens) l.userData.lens.color.setHex(on ? 0xfffbe0 : 0xb8b8a8); });
+  ['lightL', 'lightR'].forEach(s => { const l = v.slots[s]; if (l && l.userData.lens) l.userData.lens.color.setHex(on ? (car.lt > 1 ? 0xffffff : 0xfff2c0) : 0xb8b8a8); });
   if (car.eng && (car.hp || 100) < 35 && Math.random() < dt * 8) puff(car);
 }
 // faíscas (sem roda) e fumaça (lataria acabada)

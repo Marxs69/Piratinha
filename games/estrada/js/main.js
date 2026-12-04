@@ -47,6 +47,7 @@ addEventListener('keydown', e => {
     case 'KeyE': if (drv) carCtl(c, 'gear', false); break;
     case 'KeyQ': if (drv) carCtl(c, 'gear', true); break;
     case 'KeyL': if (drv) carCtl(c, 'lights'); break;
+    case 'Space': if (drv) carCtl(c, 'hb'); break;
     case 'KeyH': if (drv) horn(); break;
     case 'KeyV': me.tp = !me.tp; break;
     case 'Tab': case 'Enter': toggleRoom(true); break;
@@ -134,7 +135,7 @@ let last = performance.now(), genT = 0;
     holdStep(dt, { m1: MB.m1, f: K.KeyF });
     // farol do meu carro à noite
     const c = me.car && CARS.get(me.car), nl = c ? ['lightL', 'lightR'].filter(s => c.slots[s]).length : 0, b = c && part(c, 'battery');
-    if (c && c.lt && nl && b && b.spec.charge > 1) { headL.intensity = (1 - day) * 1.3 * nl / 2 + .2; const fx = Math.sin(c.h), fz = -Math.cos(c.h); headL.position.set(c.x + fx * MODELS[c.model].L / 2, 1, c.z + fz * MODELS[c.model].L / 2); headL.target.position.set(c.x + fx * 25, 0, c.z + fz * 25); }
+    if (c && c.lt && nl && b && b.spec.charge > 1) { headL.intensity = ((1 - day) * 2.6 * nl / 2 + .3) * (c.lt > 1 ? 2.2 : 1); headL.distance = c.lt > 1 ? 140 : 75; headL.angle = c.lt > 1 ? .42 : .55; const fx = Math.sin(c.h), fz = -Math.cos(c.h); headL.position.set(c.x + fx * MODELS[c.model].L / 2, 1, c.z + fz * MODELS[c.model].L / 2); headL.target.position.set(c.x + fx * 25, 0, c.z + fz * 25); }
     else headL.intensity = 0;
     engineSound(dt); netTick(dt); hudUpdate(dt, A);
   }

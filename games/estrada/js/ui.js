@@ -1,6 +1,8 @@
 // HUD, menus, loja, sala multijogador e chat.
 const $ = id => document.getElementById(id);
 let toastT;
+let bigT = 0;
+function bigMsg(s) { const e = $('big-msg'); if (!e) return toast(s); e.textContent = s; e.style.opacity = 1; clearTimeout(bigT); bigT = setTimeout(() => e.style.opacity = 0, 3500); }
 function toast(s) { const e = $('toast'); e.textContent = s; e.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => e.style.opacity = 0, 2600); }
 function flash() { const f = $('flash'); f.style.transition = 'none'; f.style.opacity = .85; setTimeout(() => { f.style.transition = 'opacity .6s'; f.style.opacity = 0; }, 60); }
 function fade() { const f = $('fade'); f.style.transition = 'none'; f.style.opacity = 1; setTimeout(() => { f.style.transition = 'opacity 1.5s'; f.style.opacity = 0; }, 400); }
@@ -49,7 +51,7 @@ function closeModal() { modalOpen = false; $('rmodal').style.display = 'none'; }
 let shopOpen = false, shopDrop = null;
 function openShop(filter, drop) {
   shopOpen = true; shopDrop = drop; document.exitPointerLock && document.exitPointerLock();
-  const ok = s => filter !== 'posto' || s.cat === 'catOther' || s.kind === 'bateria';
+  const ok = s => filter === 'pc' ? s.cat === 'catPc' : filter === 'posto' ? s.cat === 'catOther' || (s.kind === 'bateria' && !s.spec.psu) : s.cat !== 'catPc';
   const cats = [...new Set(SHOP.filter(ok).map(s => s.cat))];
   $('shopbody').innerHTML = cats.map(c => '<div class="gt">' + t(c) + '</div><div class="gb">' + SHOP.map((s, i) => s.cat !== c || !ok(s) ? '' :
     '<button data-i="' + i + '"><span class="ic">' + (ICON[s.kind] || '') + '</span>' + escapeH(partName({ kind: s.kind, spec: s.spec, model: 'loja' })) + '<small>' + money$(s.price) + (s.spec.tq ? ' · ' + s.spec.tq + ' N·m' : s.spec.grip ? ' · grip ' + s.spec.grip : '') + '</small></button>').join('') + '</div>').join('');

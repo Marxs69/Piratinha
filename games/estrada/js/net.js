@@ -61,7 +61,7 @@ async function netUnpack(d) {
   return JSON.parse(await new Blob(parts).text());
 }
 // o que um cliente pode pedir; o resto (dano resolvido, peça caindo, etc.) só o anfitrião gera
-const CLIENT_ACTS = new Set(['pick', 'drop', 'install', 'remove', 'enter', 'exit', 'spawn', 'del', 'xfer', 'fill', 'charge', 'dmg', 'flip', 'lid', 'paint', 'fix', 'repair', 'kill']);
+const CLIENT_ACTS = new Set(['pick', 'drop', 'install', 'remove', 'enter', 'exit', 'spawn', 'del', 'xfer', 'fill', 'charge', 'dmg', 'flip', 'lid', 'paint', 'fix', 'repair', 'kill', 'tree', 'push', 'buycar']);
 const amtOk = (v, max) => finite(v) && v >= 0 && v <= max;
 const finite = v => Number.isFinite(v) && Math.abs(v) < 1e5, idOk = v => typeof v === 'string' && v.length < 16;
 function validAct(a, pid) {
@@ -75,7 +75,10 @@ function validAct(a, pid) {
     case 'fill': return ['gasolina', 'diesel', 'agua'].includes(a.ft) && amtOk(a.amt, 20);
     case 'charge': return amtOk(a.amt, 50);
     case 'repair': return amtOk(a.amt, 10);
-    case 'lid': return (a.slot === 'hood' || a.slot === 'trunk') && amtOk(a.ang, 1.3);
+    case 'lid': return LIDS.includes(a.slot) && amtOk(a.ang, 1.3);
+    case 'tree': return Number.isInteger(a.k) && Number.isInteger(a.i) && a.i >= 0 && a.i < 400;
+    case 'push': return Number.isInteger(a.i) && a.i >= 0 && a.i < 64 && [a.vx, a.vz, a.yv].every(v => finite(v) && Math.abs(v) < 60);
+    case 'buycar': a.pid = pid; return true;
     case 'paint': return Number.isInteger(a.color) && a.color >= 0 && a.color <= 0xffffff;
     case 'kill': return idOk(a.id);
     case 'pick': case 'remove': return a.i == null || (Number.isInteger(a.i) && a.i >= 0 && a.i < INV_N);

@@ -75,6 +75,7 @@ function hostAct(a) { for (const x of resolveAct(a)) if (applyAct(x)) netBroadca
 function resolveAct(a) {
   if (a.type === 'spawn') { a.id = 'p' + (NID++); return [a]; }
   if (a.type === 'gen') { if (GEN.has(a.k)) return []; a.nid = NID; return [a]; }
+  if (a.type === 'buycar') { a.nid = NID; return [a]; }
   if (a.type !== 'dmg') return [a];
   const C = CARS.get(a.car); if (!C) return [];
   const out = [{ type: 'hp', car: C.id, hp: Math.max(0, Math.round((C.hp == null ? 100 : C.hp) - a.d * .3)) }];
@@ -120,6 +121,11 @@ function applyAct(a) {
     case 'flip': if (!C) return false; C.flip = 0; C.flipDir = 0; break;
     case 'gen': if (GEN.has(a.k) || !Number.isInteger(a.nid)) return false; NID = a.nid; genChunk(a.k); break;
     case 'kill': return killAnimal(a.id, a.pid);
+    case 'tree': if (!fellTree(a.k, a.i)) return false; sfx('crash', .3); break;
+    case 'push': { const o = TRAF[a.i]; if (!o || !IS_HOST) return true; o.pvx = (o.pvx || 0) + a.vx; o.v = Math.max(0, o.v + a.vz * o.dir); o.spin = (o.spin || 0) + a.yv; break; }
+    case 'buycar': { if (!Number.isInteger(a.nid)) return false; NID = a.nid; const I = chunkInfo(0), n = [...CARS.values()].filter(c => c.bought).length, r = srand(a.nid * 7 + 1);
+      const x = I.s * (20 + (n % 2) * 5), z = I.zc - 12 + (n / 2 | 0) % 4 * 7, o = spawnCar('uno', x, z, -I.s * Math.PI / 2, 0xd8d8d8, r, true); o.car.bought = 1;
+      o.loose.forEach((p, i) => { p.at = { g: [x + I.s * 3, 0, z + i * 1.2, 0] }; revis(p); }); buildCarVis(o.car); break; }
     default: return false;
   }
   return true;
