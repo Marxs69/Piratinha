@@ -18,6 +18,7 @@
 | Zombie Fortress | `games/bastiao/` | Defesa de castelo em 3D contra zumbis. |
 | RPG Adventure | `games/adventure/` | RPG de ação, sozinho ou em coop (até 4). |
 | Grand Chronicle | `games/chronicle/` | Grande estratégia de 860 a 2200 em mundo aleatório. |
+| Estrada Livre | `games/estrada/` | Dirija e monte carros trocando peças entre 17 modelos; trânsito e coop online. |
 
 ## Estrutura
 

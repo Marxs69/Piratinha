@@ -36,7 +36,7 @@ const SHOP = [
 ];
 const GAMEC = {   // cores do ícone dos jogos do sistema (pasta em games/)
   doom: ['#c2281f', '#3a0605'], smithing: ['#ea7016', '#3b1d0c'], combate: ['#6a4fc4', '#2a1f4e'],
-  colonia: ['#5fae48', '#24461b'], bastiao: ['#7a5d9e', '#2b2436'], adventure: ['#5f9e48', '#1f3a17'], chronicle: ['#d9b45a', '#3a2a12'],
+  colonia: ['#5fae48', '#24461b'], bastiao: ['#7a5d9e', '#2b2436'], adventure: ['#5f9e48', '#1f3a17'], chronicle: ['#d9b45a', '#3a2a12'], estrada: ['#ffb020', '#2a3040'],
 };
 const FRIENDS = [
   { n: 'Barba-Negra',   e: '🧔', c: '#3b3b46' },
