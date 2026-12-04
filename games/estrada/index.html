@@ -57,6 +57,7 @@ button:hover{border-color:var(--ac)}button.main{background:var(--ac);color:#111;
 .gb button{text-align:left;margin:0;padding:7px 9px}.gb .ic{margin-right:5px}
 #paint{left:50%;top:50%;transform:translate(-50%,-50%);width:340px;display:none}#pswatch{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:8px 0}#pswatch button{height:34px;margin:0;padding:0;border:2px solid #0006}#pswatch button.on{border-color:#fff}
 #pcustom{width:100%;height:34px;border:0;background:none;padding:0}#opts{left:50%;top:50%;transform:translate(-50%,-50%);width:340px;display:none}#opts label{display:grid;grid-template-columns:1fr 130px 52px;align-items:center;gap:8px;margin:8px 0}#opts input[type=range]{width:100%}#opts span{text-align:right;color:var(--ac);font-size:12px}
+#wm{position:fixed;left:12px;bottom:4px;z-index:40;font:700 11px system-ui,sans-serif;letter-spacing:2px;color:rgba(255,240,210,.3);pointer-events:none;text-transform:uppercase;text-shadow:0 1px 2px #0008}
 button:disabled{opacity:.45;cursor:default}.gb small{display:block;opacity:.75;font-size:11px}
 </style>
 </head>
@@ -106,6 +107,7 @@ button:disabled{opacity:.45;cursor:default}.gb small{display:block;opacity:.75;f
   <label><b data-t="oInvY"></b><input type="checkbox" id="oinv"><span></span></label>
   <button id="olang" data-t="lang"></button><button class="main" id="oback" data-t="back"></button></div>
 <div id="shop" class="panel"><h3 style="margin:0" data-t="shop"></h3><div id="shopmoney" style="color:var(--ac);font-weight:700"></div><div id="shopbody"></div><button id="shopclose" data-t="close"></button></div>
+<div id="wm">build 0.1</div>
 <script src="js/lib/three.min.js"></script>
 <script src="js/i18n.js"></script>
 <script src="js/data.js"></script>
