@@ -76,7 +76,7 @@ function roadStrip(pts, w, tex, y, par, closed, roads) {
   }
   if (closed) { const k = (n - 1) * 2; pos.push(pos[0], pos[1], pos[2], pos[3], pos[4], pos[5]); d += Math.hypot(pts[0][0] - pts[n - 1][0], pts[0][1] - pts[n - 1][1]); uv.push(0, d / w, 1, d / w); idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-  const m = new T.Mesh(g, new T.MeshLambertMaterial({ map: tex, side: T.DoubleSide })); par.add(m); return m;
+  const m = new T.Mesh(g, voxMat(new T.MeshLambertMaterial({ map: tex, side: T.DoubleSide }), true)); par.add(m); return m;
 }
 
 // ---------- consultas ----------
@@ -116,7 +116,7 @@ function buildChunk(k) {
   const lamp = (u, v) => { C.lamps.push([X(u), Z(v)]); box(.15, 6, .15, 0x666666, X(u), 3, Z(v), G); box(.6, .15, .3, 0xfff2c0, X(u), 6, Z(v), G); };
   // estrada e acostamento
   { const sh = new T.Mesh(new T.PlaneGeometry(22, CH), mat(0x6e6a60)); sh.rotation.x = -Math.PI / 2; sh.position.set(0, .01, zc); G.add(sh);
-    const t = TEX.hw.clone(); t.needsUpdate = true; t.repeat.set(1, CH / 14); const rd = new T.Mesh(new T.PlaneGeometry(14, CH), new T.MeshLambertMaterial({ map: t })); rd.rotation.x = -Math.PI / 2; rd.position.set(0, .02, zc); G.add(rd);
+    const t = TEX.hw.clone(); t.needsUpdate = true; t.repeat.set(1, CH / 14); const rd = new T.Mesh(new T.PlaneGeometry(14, CH), voxMat(new T.MeshLambertMaterial({ map: t }), true)); rd.rotation.x = -Math.PI / 2; rd.position.set(0, .02, zc); G.add(rd);
     for (let v = -CH / 2; v < CH / 2; v += 50) [-1, 1].forEach(sd => box(.12, .8, .12, 0xeeeeee, sd * 10.5, .4, zc + v, G));
     for (let v = -CH / 2 + 15, i = 0; v < CH / 2; v += 60, i++) { const sd = i % 2 ? 1 : -1, x = sd * 10.2, z = zc + v;
       box(.22, 8, .22, 0x6a6e74, x, 4, z, G); box(2.6, .14, .14, 0x6a6e74, x - sd * 1.3, 8, z, G); box(.7, .12, .35, 0x3a3d42, x - sd * 2.5, 7.9, z, G); box(.6, .05, .28, BULB, x - sd * 2.5, 7.82, z, G);
@@ -230,7 +230,7 @@ function buildChunk(k) {
     for (let q = 0; q < 600 && n < N; q++) { const x = (r() - .5) * 520, z = k * CH + r() * CH; if (Math.abs(x) < 14 || avoid.some(a => x > a[0] && x < a[2] && z > a[1] && z < a[3])) continue; const sc = .8 + r() * .8;
       C.trees.push([x, z, sc]); treeMatrix(C, n, FELLED.has(k + ':' + n)); if (!FELLED.has(k + ':' + n)) C.cols.push({ x, z, hw: .3, hl: .3, tree: n, k }); n++; }
     tr.count = cr.count = n; G.add(tr, cr); }
-  S.add(G); CHUNKS.set(k, C); return C;
+  voxify(G); S.add(G); CHUNKS.set(k, C); return C;
 }
 // árvore em pé ou caída (deitada na direção da estrada)
 const TD = new T.Object3D();
@@ -246,7 +246,7 @@ function fellTree(k, i) {
 }
 function dropChunk(k) {
   const C = CHUNKS.get(k); if (!C) return; S.remove(C.g);
-  C.g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.map && !Object.values(TXC).includes(o.material.map) && o.material.map !== TEX.track) o.material.map.dispose(); });
+  C.g.traverse(o => { if (o.geometry) vgDispose(o.geometry); if (o.material && o.material.map && !Object.values(TXC).includes(o.material.map) && o.material.map !== TEX.track) o.material.map.dispose(); });
   CHUNKS.delete(k);
 }
 // mantém montados os trechos perto da câmera
@@ -265,8 +265,8 @@ function resetWorld(seed) { for (const k of [...CHUNKS.keys()]) dropChunk(k); IN
 function buildWorld(scene) {
   S = scene; TEX = { hw: roadTex('hw'), track: roadTex('track') };
   hemi = new T.HemisphereLight(0xffffff, 0x667755, 1.0); S.add(hemi); sun = new T.DirectionalLight(0xffffff, .75); sun.position.set(80, 150, 60); S.add(sun);
-  ground = new T.Mesh(new T.PlaneGeometry(4000, 4000), new T.MeshLambertMaterial({ color: 0x5f9c4b, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 })); ground.rotation.x = -Math.PI / 2; S.add(ground);
-  for (let i = 0; i < LAMP_N; i++) { const l = new T.PointLight(0xffe2b0, 0, 40); S.add(l); lampPool.push(l); }
+  ground = new T.Mesh(new T.PlaneGeometry(4000, 4000), voxMat(new T.MeshLambertMaterial({ color: 0x5f9c4b, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }), true, 1)); ground.rotation.x = -Math.PI / 2; S.add(ground);
+  for (let i = 0; i < LAMP_N; i++) { const l = new T.PointLight(0xffe2b0, 0, 46); S.add(l); lampPool.push(l); }
   // estrelas
   const N = 3500, pos = new Float32Array(N * 3), col = new Float32Array(N * 3), rr = srand(99);
   for (let i = 0; i < N; i++) { const u = rr() * 2 - 1, a = rr() * Math.PI * 2, y = Math.abs(u) * .97 + .03, rad = Math.sqrt(1 - y * y), R = 1200;
@@ -282,7 +282,7 @@ function makeUfo() {
   const lights = []; for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2, l = new T.Mesh(new T.SphereGeometry(.35, 6, 4), new T.MeshBasicMaterial({ color: 0xffffff })); l.position.set(Math.cos(a) * 6.4, -.3, Math.sin(a) * 6.4); g.add(l); lights.push(l); }
   const beam = new T.Mesh(new T.CylinderGeometry(1.5, 14, 1, 20, 1, true), new T.MeshBasicMaterial({ color: 0xb0ffb0, transparent: true, opacity: .16, side: T.DoubleSide, depthWrite: false, fog: false })); beam.visible = false; g.add(beam);
   g.traverse(o => { if (o.material) o.material.fog = false; });
-  g.userData = { lights, beam }; return g;
+  voxify(g); g.userData = { lights, beam }; return g;
 }
 function skyUpdate(dt, day) {
   STARS.position.copy(cam.position); STARS.material.opacity = cl(1 - day * 1.6, 0, 1) * .95; STARS.rotation.y += dt * .002;
@@ -297,7 +297,7 @@ function skyUpdate(dt, day) {
     if (u.hover > 0 && k >= u.hover && u.ht < 4) { u.ht += dt; d.beam.visible = true; d.beam.scale.y = u.g.position.y; d.beam.position.y = -u.g.position.y / 2; } else { u.t += dt; d.beam.visible = false; }
     k = u.t / u.dur; u.g.position.lerpVectors(u.p0, u.p1, k); u.g.position.y += Math.sin(u.t * 2) * 2; u.g.rotation.y += dt * 1.5;
     d.lights.forEach((l, i) => l.material.color.setHSL(((u.t * .6 + i / 10) % 1), 1, .6));
-    if (k >= 1) { S.remove(u.g); u.g.traverse(o => o.geometry && o.geometry.dispose()); UFO = null; }
+    if (k >= 1) { S.remove(u.g); u.g.traverse(o => o.geometry && vgDispose(o.geometry)); UFO = null; }
   }
 }
 
@@ -308,6 +308,6 @@ function setDayTime(tod) {
   const far = [500, 800, 1100][OPT.view] || 800;
   S.background = sky; S.fog = S.fog || new T.Fog(0, 200, 900); S.fog.color.copy(sky); S.fog.near = far * .2 + day * far * .2; S.fog.far = far * .55 + day * far * .5;
   hemi.intensity = .16 + day * .87; sun.intensity = day * .75; sun.position.set(cam.position.x + Math.cos(tod * Math.PI * 2) * 150, 40 + Math.max(0, s) * 150, cam.position.z + 60);
-  lampPool.forEach(l => l.intensity = day < .4 ? 1.6 : 0); BULB.color.setHex(day < .4 ? 0xfff2c0 : 0x777766);
+  lampPool.forEach(l => l.intensity = day < .4 ? 2.2 : 0); BULB.color.setHex(day < .4 ? 0xfff2c0 : 0x777766);
   return day;
 }

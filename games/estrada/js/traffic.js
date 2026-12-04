@@ -17,9 +17,9 @@ function mergeGroup(root, keep) {
   const out = new T.Group();
   for (const { m, gs } of by.values()) {
     let n = 0; gs.forEach(g => n += g.attributes.position.count);
-    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0;
-    gs.forEach(g => { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; g.dispose(); });
-    const bg = new T.BufferGeometry(); bg.setAttribute('position', new T.BufferAttribute(pos, 3)); bg.setAttribute('normal', new T.BufferAttribute(nor, 3));
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), vc = new Float32Array(n); let o = 0;
+    gs.forEach(g => { pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); if (g.attributes.vstep) vc.set(g.attributes.vstep.array, o); o += g.attributes.position.count; g.dispose(); });
+    const bg = new T.BufferGeometry(); bg.setAttribute('position', new T.BufferAttribute(pos, 3)); bg.setAttribute('normal', new T.BufferAttribute(nor, 3)); bg.setAttribute('vstep', new T.BufferAttribute(vc, 1));
     out.add(new T.Mesh(bg, m));
   }
   return out;

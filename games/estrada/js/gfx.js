@@ -1,13 +1,13 @@
 // Geometria: carrocerias, peças e auxiliares. Frente do carro = -z, direita = +x.
 const T = THREE;
 const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.random() * a.length | 0], cl = (v, a, b) => Math.max(a, Math.min(b, v));
-const MC = {}, mat = c => MC[c] || (MC[c] = new T.MeshLambertMaterial({ color: c }));
+const MC = {}, mat = c => MC[c] || (MC[c] = voxMat(new T.MeshLambertMaterial({ color: c })));
 const GLASS = new T.MeshPhongMaterial({ color: 0x1c2a38, shininess: 90, transparent: true, opacity: .55 });
 const GHOST = new T.MeshBasicMaterial({ color: 0x40ff80, transparent: true, opacity: .28, depthWrite: false });
 const CY = (a, b, h, s) => new T.CylinderGeometry(a, b, h, s || 14);
 function box(w, h, l, c, x = 0, y = 0, z = 0, p) { const m = new T.Mesh(new T.BoxGeometry(w, h, l), c && c.isMaterial ? c : mat(c)); m.position.set(x, y, z); if (p) p.add(m); return m; }
 // material próprio (para destacar peça mirada sem afetar outras)
-function pm(c) { return new T.MeshLambertMaterial({ color: c }); }
+function pm(c) { return voxMat(new T.MeshLambertMaterial({ color: c })); }
 
 // Medidas derivadas de um modelo (cache)
 function frame(m) {
@@ -169,7 +169,7 @@ function buildPart(p, F, slot) {
       break;
     }
   }
-  g.userData.mats = mats; return g;
+  voxify(g); g.userData.mats = mats; return g;
 }
 
 // Chassi (carroceria fixa + interior). Devolve {body, ctl, tail}
@@ -193,8 +193,8 @@ function buildChassis(car) {
   const rs0 = F.zc0 + F.dl, rsl = F.zc1 - rs0; // painel lateral atrás da porta
   if (rsl > .08) [-1, 1].forEach(s => { B(.06, H, rsl, bm, s * (W / 2 - .03), y0 + H / 2, rs0 + rsl / 2); const gl = m.ch - .06; if (rsl - F.tr > .1) { B(.03, gl * .8, rsl - F.tr * .8, GLASS, s * (W / 2 - .04), yT + gl * .42, rs0 + (rsl - F.tr * .8) / 2); } });
   // para-brisa, teto, vidro traseiro e colunas
-  const ws = new T.Mesh(new T.BoxGeometry(W * .9, Math.hypot(m.ch, F.tf), .04), GLASS); ws.position.set(0, yT + m.ch / 2, F.zc0 + F.tf / 2); ws.rotation.x = -Math.atan2(F.tf, m.ch); body.add(ws);
-  const rg = new T.Mesh(new T.BoxGeometry(W * .9, Math.hypot(m.ch, F.tr), .04), GLASS); rg.position.set(0, yT + m.ch / 2, F.zc1 - F.tr / 2); rg.rotation.x = Math.atan2(F.tr, m.ch); body.add(rg);
+  const ws = new T.Mesh(new T.BoxGeometry(W * .9, Math.hypot(m.ch, F.tf), .04), GLASS); ws.position.set(0, yT + m.ch / 2, F.zc0 + F.tf / 2); ws.rotation.x = Math.atan2(F.tf, m.ch); body.add(ws);
+  const rg = new T.Mesh(new T.BoxGeometry(W * .9, Math.hypot(m.ch, F.tr), .04), GLASS); rg.position.set(0, yT + m.ch / 2, F.zc1 - F.tr / 2); rg.rotation.x = -Math.atan2(F.tr, m.ch); body.add(rg);
   const rlen = m.cl - F.tf - F.tr; B(W * .94, .07, Math.max(.2, rlen), top, 0, F.roofY, F.zc0 + F.tf + rlen / 2);
   [-1, 1].forEach(s => {
     const a = new T.Mesh(new T.BoxGeometry(.06, Math.hypot(m.ch, F.tf), .07), top); a.position.set(s * (W / 2 - .05), yT + m.ch / 2, F.zc0 + F.tf / 2); a.rotation.x = ws.rotation.x; body.add(a);
@@ -225,7 +225,7 @@ function buildChassis(car) {
   if (m.rack) [-1, 1].forEach(s => B(.04, .05, rlen * .8, 0x888888, s * W * .36, F.roofY + .07, F.zc0 + F.tf + rlen / 2));
   if (m.key === 'vecao') { box(.02, .7, .02, 0x222222, -W * .3, F.roofY + .35, F.zc1 - F.tr - .1, body); const ball = new T.Mesh(new T.SphereGeometry(.05, 8, 6), mat(0x7cff5a)); ball.position.set(-W * .3, F.roofY + .72, F.zc1 - F.tr - .1); body.add(ball); }
   if (m.stripe) B(.4, .075, Math.max(.2, rlen), 0xffffff, 0, F.roofY + .003, F.zc0 + F.tf + rlen / 2);
-  body.traverse(o => { if (!o.userData.t) o.userData = { t: 'car', car: car.id }; });
+  voxify(body); body.traverse(o => { if (!o.userData.t) o.userData = { t: 'car', car: car.id }; });
   return { body, ctl, tail };
 }
 

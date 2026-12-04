@@ -177,6 +177,7 @@ async function joinRoom(code, name, color, onFail) {
   };
 }
 function onWelcome(w) {
+  menuStop();
   IS_HOST = false; ME = w.pid; PLAYERS.clear();
   for (const p of w.players) addPlayer(p);
   loadSnapshot(w.snap); trafficRecv(w.traf, true); wildRecv(w.an); tod = w.tod;
@@ -189,7 +190,7 @@ function beat() {
   if (NET.mode === 'host') { if (NET.peers.size) NET.t.send({ m: 'ping' }); for (const [id, p] of [...NET.peers]) if (now - p.seen > NET_DEAD_MS) dropPeer(id, 'lost'); }
   else if (NET.mode === 'client' && NET.hostId) { NET.t.send({ m: 'ping' }, NET.hostId); if (now - NET.hostSeen > NET_DEAD_MS) roomClosed('noHost'); }
 }
-function roomClosed(why) { netClose(); toast(t(why)); setTimeout(() => location.reload(), 2500); }
+function roomClosed(why) { netClose(); toast(t(why)); setTimeout(reload, 2500); }
 function netClose() {
   clearInterval(NET.retry); if (NET.hb) NET.hb(); if (NET.bg) NET.bg(); NET.hb = NET.bg = null;
   if (NET.t) NET.t.leave(); NET.t = null; NET.mode = 'solo'; NET.peers.clear(); NET.hostId = null; updPlayerList();
@@ -198,7 +199,7 @@ function sayChat(x) { x = String(x || '').trim().slice(0, 140); if (!x) return; 
 function sysChat(x) { const line = { sys: 1, x }; addChat(line); if (NET.mode === 'host') netBroadcast({ m: 'chat', line }); }
 
 /* ---------- estado periódico ---------- */
-function applyP(d) { const p = PLAYERS.get(d.pid); if (!p || d.pid === ME) return; p.tx = d.x; p.ty = d.y; p.tz = d.z; p.tyaw = d.yaw; p.mv = d.mv; const sel = d.sel | 0; if (sel >= 0 && sel < INV_N && sel !== p.sel) { p.sel = sel; refreshHand(p.id); } }
+function applyP(d) { const p = PLAYERS.get(d.pid); if (!p || d.pid === ME) return; p.tx = d.x; p.ty = d.y; p.tz = d.z; p.tyaw = d.yaw; p.mv = d.mv; p.cr = !!d.cr; const sel = d.sel | 0; if (sel >= 0 && sel < INV_N && sel !== p.sel) { p.sel = sel; refreshHand(p.id); } }
 function applyC(d) {
   const c = CARS.get(d.id); if (!c || c.driver === ME) return;
   c.tx = d.x; c.tz = d.z; c.th = d.h; c.vx = d.vx; c.vz = d.vz; c.steer = d.st; c.gear = d.g; c.eng = d.e; c.lt = d.l; c.hb = d.hb; c.hbOn = d.hbo; c.br = d.br; c.rpm = d.r; c.flip = d.fl; c.flipDir = d.fd; c.boost = d.bo; c.temp = d.tp;
@@ -208,7 +209,7 @@ function applyC(d) {
 let netT = 0;
 function netTick(dt) {
   if (NET.mode === 'solo' || !playing) return; netT += dt; if (netT < .066) return; netT = 0;
-  const pmsg = { m: 'p', pid: ME, x: me.x, y: me.y, z: me.z, yaw: me.yaw, mv: me.moving ? 1 : 0, sel: me.sel };
+  const pmsg = { m: 'p', pid: ME, x: me.x, y: me.y, z: me.z, yaw: me.yaw, mv: me.moving ? 1 : 0, sel: me.sel, cr: me.crouch ? 1 : 0 };
   if (NET.mode === 'client') netSend(pmsg); else netBroadcast(pmsg);
   const c = me.car && CARS.get(me.car);
   if (c && c.driver === ME) {

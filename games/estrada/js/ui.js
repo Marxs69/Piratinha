@@ -42,7 +42,7 @@ function drawRoom() {
   const log = $('roomlog'); log.innerHTML = ''; CHAT.forEach(l => log.append(lineEl(l))); log.scrollTop = log.scrollHeight;
 }
 function hostRoomModal() {
-  modalOpen = true; $('pause').style.display = 'none'; $('rmodal').style.display = 'block';
+  modalOpen = true; showPause(false); $('rmodal').style.display = 'block';
   $('rcode').value = 'ESTRADA' + (Math.random() * 900 + 100 | 0); $('rmsg').textContent = '';
 }
 function closeModal() { modalOpen = false; $('rmodal').style.display = 'none'; }
@@ -77,7 +77,7 @@ function closePaint() { paintOpen = false; $('paint').style.display = 'none'; lo
 
 // ---------- opções ----------
 let optOpen = false;
-function openOpts() { optOpen = true; $('pause').style.display = 'none'; $('opts').style.display = 'block'; drawOpts(); }
+function openOpts() { optOpen = true; showPause(false); $('opts').style.display = 'block'; drawOpts(); }
 function closeOpts() { optOpen = false; $('opts').style.display = 'none'; saveOpts(); if (playing) lockPointer(); else $('menu').style.display = 'flex'; }
 function drawOpts() {
   $('ovol').value = OPT.vol * 100; $('osens').value = OPT.sens * 100; $('ofov').value = OPT.fov; $('oview').value = OPT.view; $('oauto').checked = !!OPT.auto; $('oinv').checked = !!OPT.invY;
@@ -138,14 +138,27 @@ function initUI() {
   $('presume').onclick = () => lockPointer();
   $('proom').onclick = () => {
     if (NET.mode === 'solo') hostRoomModal();
-    else { const client = NET.mode === 'client'; netClose(); if (client) { location.reload(); return; } toast(t('roomClosed')); drawPause(); }
+    else { const client = NET.mode === 'client'; netClose(); if (client) { reload(); return; } toast(t('roomClosed')); drawPause(); }
   };
   $('psave').onclick = () => { saveGame(); toast(t('saved')); };
-  $('pquit').onclick = () => { if (IS_HOST) saveGame(); netClose(); location.reload(); };
+  $('pquit').onclick = () => { if (IS_HOST) saveGame(); netClose(); reload(); };
   document.querySelectorAll('[data-t]').forEach(e => e.textContent = t(e.dataset.t));
   $('mname').placeholder = t('name'); $('mcode').placeholder = t('code'); $('roomin').placeholder = t('chatHint'); $('rcode').placeholder = t('code');
 }
-function drawPause() { $('proom').textContent = NET.mode === 'solo' ? t('openRoom') : NET.mode === 'host' ? t('closeRoom') : t('leaveRoom'); $('psave').style.display = IS_HOST ? '' : 'none'; }
+function showPause(on) { if (on) drawPause(); $('pause').style.display = on ? 'block' : 'none'; $('pside').style.display = on && NET.mode !== 'solo' ? 'block' : 'none'; }
+// barra lateral do Esc: jogadores da sala, distância e teletransporte
+function drawSide() {
+  const L = $('psl'); L.innerHTML = '';
+  for (const p of PLAYERS.values()) {
+    const row = document.createElement('div'); row.className = 'prow'; const dot = document.createElement('span'); dot.style.color = hexCol(p.color); dot.textContent = '● ';
+    const nm = document.createElement('span'); nm.textContent = p.name + (p.id === 'h' ? ' 👑' : ''); row.append(dot, nm);
+    if (p.id === ME) { const y = document.createElement('small'); y.textContent = t('you'); y.style.color = 'var(--mu)'; row.append(y); }
+    else { const [x, z] = plPos(p), d = document.createElement('small'); d.textContent = fmtDist(Math.hypot(x - me.x, z - me.z)); d.style.color = 'var(--mu)';
+      const b = document.createElement('button'); b.className = 'sm'; b.textContent = t('tpGo'); b.onclick = () => tpTo(p.id); row.append(d, b); }
+    L.append(row);
+  }
+}
+function drawPause() { drawSide(); $('proom').textContent = NET.mode === 'solo' ? t('openRoom') : NET.mode === 'host' ? t('closeRoom') : t('leaveRoom'); $('psave').style.display = IS_HOST ? '' : 'none'; }
 function lockPointer() { const c = document.querySelector('canvas'); if (c && c.requestPointerLock) try { c.requestPointerLock(); } catch (e) { } }
 
 // ---------- HUD por quadro ----------

@@ -6,6 +6,7 @@ buildWorld(scene); setDayTime(tod);
 let playing = false, headL = null;
 
 function startLocal(cont) {
+  menuStop();
   IS_HOST = true; ME = 'h'; PLAYERS.clear(); wildClear();
   addPlayer({ id: ME, name: myName, color: myColor, x: 0, y: 0, z: 0, yaw: 0 });
   let ok = false;
@@ -50,10 +51,14 @@ addEventListener('keydown', e => {
     case 'Space': if (drv) carCtl(c, 'hb'); break;
     case 'KeyH': if (drv) horn(); break;
     case 'KeyV': me.tp = !me.tp; break;
+    case 'ControlLeft': case 'ControlRight': if (!me.car) me.crouch = !me.crouch; break;
     case 'Tab': case 'Enter': toggleRoom(true); break;
   }
 });
 addEventListener('keyup', e => { K[e.code] = 0; });
+// Ctrl+W (agachar andando) fecharia a aba: pede confirmação antes de sair no meio do jogo
+addEventListener('beforeunload', e => { if (playing && !leaving) { e.preventDefault(); e.returnValue = ''; } });
+let leaving = false; const reload = () => { leaving = true; location.reload(); };
 addEventListener('blur', () => { for (const k in K) K[k] = 0; MB.m1 = 0; HOLD = null; if (LIDDRAG) lidEnd(); });
 addEventListener('mousemove', e => {
   if (!playing || document.pointerLockElement !== R.domElement) return;
@@ -71,7 +76,7 @@ R.domElement.addEventListener('mousedown', e => {
 addEventListener('mouseup', e => { if (e.button === 0) { MB.m1 = 0; if (LIDDRAG) lidEnd(); } });
 addEventListener('wheel', e => { if (!playing || me.car || document.pointerLockElement !== R.domElement) return; selectSlot((me.sel + (e.deltaY > 0 ? 1 : -1) + INV_N) % INV_N); });
 addEventListener('contextmenu', e => e.preventDefault());
-document.addEventListener('pointerlockchange', () => { const locked = document.pointerLockElement === R.domElement; if (!locked && LIDDRAG) lidEnd(); if (playing && !locked && !uiOpen()) drawPause(); $('pause').style.display = playing && !locked && !uiOpen() ? 'block' : 'none'; $('cross').style.display = locked ? 'block' : 'none'; });
+document.addEventListener('pointerlockchange', () => { const locked = document.pointerLockElement === R.domElement; if (!locked && LIDDRAG) lidEnd(); showPause(playing && !locked && !uiOpen()); $('cross').style.display = locked ? 'block' : 'none'; });
 
 // ---------- som (sintetizado) ----------
 let AC, eo, eo2, eg, ef, noiseBuf, MG;
@@ -113,10 +118,10 @@ function engineSound(dt) {
 }
 
 // ---------- laço ----------
-initUI();
+initUI(); menuStart();
 let last = performance.now(), genT = 0;
 (function loop(now) {
-  requestAnimationFrame(loop); const dt = Math.min(.05, (now - last) / 1000); last = now;
+  requestAnimationFrame(loop); const dt = cl((now - last) / 1000, 0, .05); last = now;
   if (playing) {
     if (IS_HOST) tod = (tod + dt / 960) % 1; // dia de 16 min
     const day = setDayTime(tod);
@@ -126,7 +131,8 @@ let last = performance.now(), genT = 0;
     else if (!uiOpen()) walk(dt);
     smoothRemoteCars(dt); trafficStep(dt); trafficTick(dt); trafficVisual(dt); wildStep(dt); wildTick(dt); wildVisual(dt);
     for (const c of CARS.values()) updateCarVis(c, dt);
-    updAvatars(dt); updSparks(dt); updCamera(dt);
+    if (pendingTp && !me.car) { doTp(pendingTp); pendingTp = null; }
+    updAvatars(dt); updSparks(dt); updCamera(dt); updTags();
     updChunks(cam.position.z, [2, 3, 4][OPT.view] || 3); skyUpdate(dt, day);
     target = document.pointerLockElement === R.domElement && !LIDDRAG ? findTarget() : LIDDRAG ? target : null;
     updGhosts();
@@ -138,6 +144,6 @@ let last = performance.now(), genT = 0;
     if (c && c.lt && nl && b && b.spec.charge > 1) { headL.intensity = ((1 - day) * 2.6 * nl / 2 + .3) * (c.lt > 1 ? 2.2 : 1); headL.distance = c.lt > 1 ? 140 : 75; headL.angle = c.lt > 1 ? .42 : .55; const fx = Math.sin(c.h), fz = -Math.cos(c.h); headL.position.set(c.x + fx * MODELS[c.model].L / 2, 1, c.z + fz * MODELS[c.model].L / 2); headL.target.position.set(c.x + fx * 25, 0, c.z + fz * 25); }
     else headL.intensity = 0;
     engineSound(dt); netTick(dt); hudUpdate(dt, A);
-  }
+  } else if (MENU) menuFrame(dt);
   R.render(scene, cam);
 })(last);

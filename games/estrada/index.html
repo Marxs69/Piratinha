@@ -43,14 +43,15 @@ canvas{display:block}
 #rmodal{left:50%;top:50%;transform:translate(-50%,-50%);width:320px;display:none}#rmodal h3{margin:0 0 6px}#rmsg{color:#f99;min-height:18px;font-size:13px}
 #fade{inset:0;background:#000;opacity:0}
 .panel{position:fixed;background:var(--p);border-radius:12px;padding:18px}
-#menu{inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(#1b2433,#07090f)}
-#menu .box{width:360px;max-width:92vw}#menu h1{margin:0 0 4px;font-size:30px;letter-spacing:.5px}#menu h1 b{color:var(--ac)}
+#menu{position:fixed;inset:0;display:flex;align-items:center;justify-content:flex-start;padding:16px 0 16px max(16px,7vw);background:linear-gradient(90deg,#07090fd0 0,#07090f80 min(520px,70vw),#07090f00 min(760px,100vw))}
+#menu .box{position:relative;width:340px;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);overflow:auto;background:#0e1117c8;backdrop-filter:blur(3px)}#menu h1{margin:0 0 10px;font-size:30px;letter-spacing:.5px}#menu h1 b{color:var(--ac)}
 #menu input,#pause input{width:100%;font:inherit;padding:9px;border-radius:8px;border:1px solid #3b4357;background:#14171f;color:#fff;margin:5px 0}
 button{font:inherit;color:inherit;background:#2a3040;border:1px solid #3b4357;border-radius:8px;padding:9px 12px;cursor:pointer;width:100%;margin:4px 0}
 button:hover{border-color:var(--ac)}button.main{background:var(--ac);color:#111;border-color:var(--ac);font-weight:700}
 .help{color:var(--mu);font-size:12px;line-height:1.6;margin-top:10px}
 #mstat{color:#f99;min-height:18px;font-size:13px}
-#pause{left:50%;top:50%;transform:translate(-50%,-50%);width:320px;display:none}#pcode{font-size:20px;color:var(--ac);text-align:center;margin:6px 0;user-select:text}
+#pause{left:50%;top:50%;transform:translate(-50%,-50%);width:320px;display:none}
+#pside{left:24px;top:50%;transform:translateY(-50%);width:280px;max-height:80vh;overflow:auto;display:none}#pside h3{margin:0 0 8px;font-size:15px}#pside .prow small{margin-right:4px}#pcode{font-size:20px;color:var(--ac);text-align:center;margin:6px 0;user-select:text}
 #shop{right:0;top:0;bottom:0;width:380px;max-width:100%;overflow:auto;display:none;border-radius:0}
 .gt{margin:12px 0 4px;color:var(--mu);font-size:12px;text-transform:uppercase}.gb{display:grid;grid-template-columns:1fr 1fr;gap:5px}
 .gb button{text-align:left;margin:0;padding:7px 9px}.gb .ic{margin-right:5px}
@@ -84,7 +85,6 @@ button:disabled{opacity:.45;cursor:default}.gb small{display:block;opacity:.75;f
   <div id="mstat"></div>
   <button id="mopts" data-t="options"></button>
   <button id="mlang" data-t="lang"></button>
-  <div class="help"><div data-t="help1"></div><div data-t="help2"></div><div data-t="help3"></div></div>
 </div></div>
 <div id="pause" class="panel">
   <button class="main" id="presume" data-t="resume"></button>
@@ -94,6 +94,7 @@ button:disabled{opacity:.45;cursor:default}.gb small{display:block;opacity:.75;f
   <button id="pquit" data-t="quit"></button>
   <div class="help"><div data-t="help1"></div><div data-t="help2"></div><div data-t="help3"></div></div>
 </div>
+<div id="pside" class="panel"><h3 data-t="players"></h3><div id="psl"></div></div>
 <div id="paint" class="panel"><h3 style="margin:0" id="ptitle"></h3><div id="pmoney" style="color:var(--ac);font-weight:700"></div><div id="pswatch"></div><input type="color" id="pcustom">
   <button class="main" id="pdo"></button><button id="pfix"></button><button id="pclose" data-t="close"></button></div>
 <div id="opts" class="panel"><h3 style="margin:0 0 6px" data-t="options"></h3>
@@ -109,6 +110,7 @@ button:disabled{opacity:.45;cursor:default}.gb small{display:block;opacity:.75;f
 <script src="js/i18n.js"></script>
 <script src="js/data.js"></script>
 <script src="js/gfx.js"></script>
+<script src="js/vox.js"></script>
 <script src="js/world.js"></script>
 <script src="js/cars.js"></script>
 <script src="js/traffic.js"></script>
@@ -117,6 +119,7 @@ button:disabled{opacity:.45;cursor:default}.gb small{display:block;opacity:.75;f
 <script src="js/net.js"></script>
 <script src="js/player.js"></script>
 <script src="js/ui.js"></script>
+<script src="js/menubg.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

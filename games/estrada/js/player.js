@@ -1,5 +1,5 @@
 // Jogador local (a pé / no carro), avatares, câmera, inventário e interações.
-const me = { x: 0, y: 0, z: 0, vy: 0, yaw: 0, pitch: 0, car: null, seat: null, tp: false, ly: 0, lp: 0, moving: false, sel: 0 };
+const me = { x: 0, y: 0, z: 0, vy: 0, yaw: 0, pitch: 0, car: null, seat: null, tp: false, ly: 0, lp: 0, moving: false, sel: 0, crouch: false, eh: 1.62 };
 const K = {};
 let cam, ray = new T.Raycaster(), target = null, hiMesh = null, bestLap = null, lapT = null, lapCP = 0, distAcc = 0, myName = '', myColor = 0;
 let HOLD = null, LIDDRAG = null;
@@ -10,21 +10,58 @@ function buildAvatar(color, name) {
   const L = [-1, 1].map(s => { const p = new T.Group(); p.position.set(s * .11, .85, 0); g.add(p); box(.16, .85, .18, pt, 0, -.42, 0, p); return p; });
   box(.42, .6, .24, sh, 0, 1.15, 0, g); const hd = box(.26, .28, .26, sk, 0, 1.62, 0, g); box(.27, .08, .27, mat(0x3a2a1a), 0, 1.75, 0, g);
   const A = [-1, 1].map(s => { const p = new T.Group(); p.position.set(s * .28, 1.42, 0); g.add(p); box(.12, .6, .14, sh, 0, -.28, 0, p); return p; });
-  if (name) { const c = document.createElement('canvas'); c.width = 256; c.height = 48; const x = c.getContext('2d'); x.fillStyle = 'rgba(0,0,0,.5)'; x.fillRect(0, 0, 256, 48); x.fillStyle = '#fff'; x.font = 'bold 28px sans-serif'; x.textAlign = 'center'; x.fillText(name, 128, 34);
-    const sp = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), depthTest: false })); sp.scale.set(1.2, .22, 1); sp.position.y = 2.1; g.add(sp); }
   g.userData = { L, A, hd, ph: 0 }; return g;
 }
 // a frente do boneco é -z: pernas e braços giram para +x (para a frente) ao sentar
-function animAvatar(av, moving, dt, seated) {
-  const u = av.userData; u.ph += moving ? dt * 9 : 0; const s = moving ? Math.sin(u.ph) * .6 : 0;
-  u.L[0].rotation.x = seated ? 1.45 : s; u.L[1].rotation.x = seated ? 1.45 : -s; u.A[0].rotation.x = seated ? .95 : -s; u.A[1].rotation.x = seated ? .95 : s;
+function animAvatar(av, moving, dt, seated, crouch) {
+  const u = av.userData; u.ph += moving ? dt * (crouch ? 5 : 9) : 0; const s = moving ? Math.sin(u.ph) * (crouch ? .25 : .6) : 0;
+  u.cr = (u.cr || 0) + ((crouch && !seated ? 1 : 0) - (u.cr || 0)) * Math.min(1, dt * 12); const k = u.cr;
+  u.L[0].rotation.x = seated ? 1.45 : s + k * 1.25; u.L[1].rotation.x = seated ? 1.45 : -s + k * 1.25; u.A[0].rotation.x = seated ? .95 : -s + k * .5; u.A[1].rotation.x = seated ? .95 : s + k * .5;
+  av.position.y -= k * .5;
 }
 function addPlayer(p) {
-  const pl = { ...p, inv: Array(INV_N).fill(null), big: null, sel: p.sel || 0, av: buildAvatar(p.color, p.id === ME ? null : p.name) }; PLAYERS.set(p.id, pl); S.add(pl.av);
+  const pl = { ...p, inv: Array(INV_N).fill(null), big: null, sel: p.sel || 0, av: buildAvatar(p.color) }; PLAYERS.set(p.id, pl); S.add(pl.av);
+  if (p.id !== ME && p.id !== 'menu') makeTag(pl);
   pl.av.position.set(p.x, p.y || 0, p.z); if (p.car) { const c = CARS.get(p.car); if (c) c[p.seat === 'D' ? 'driver' : 'pass'] = p.id; }
   return pl;
 }
-function removePlayer(id) { const p = PLAYERS.get(id); if (!p) return; S.remove(p.av); PLAYERS.delete(id); leaveSeats(id); }
+function removePlayer(id) { const p = PLAYERS.get(id); if (!p) return; S.remove(p.av); dropTag(p); PLAYERS.delete(id); leaveSeats(id); }
+
+// ---------- crachá dos outros jogadores: nome e distância; a 3 km ou mais sobe e ganha um laser para cima ----------
+const TAG_NEAR = 1100;   // além disso o crachá e o laser são desenhados mais perto, na mesma direção e do mesmo tamanho na tela
+function makeTag(pl) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 72; const tex = new T.CanvasTexture(c);
+  const sp = new T.Sprite(new T.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, fog: false, sizeAttenuation: false, transparent: true })); sp.renderOrder = 10; sp.center.set(.5, 0);
+  const beam = new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial({ color: pl.color, transparent: true, opacity: 0, fog: false, depthWrite: false }));
+  beam.renderOrder = 9; beam.visible = false; S.add(sp, beam); pl.tag = { sp, beam, c, tex, txt: '' };
+}
+function dropTag(pl) { const g = pl.tag; if (!g) return; S.remove(g.sp, g.beam); g.tex.dispose(); g.sp.material.dispose(); g.beam.geometry.dispose(); g.beam.material.dispose(); pl.tag = null; }
+const fmtDist = d => d < 1000 ? Math.round(d / (d < 100 ? 1 : 10)) * (d < 100 ? 1 : 10) + ' m' : (d / 1000).toFixed(1).replace('.', LANG === 'pt' ? ',' : '.') + ' km';
+const TV = new T.Vector3();
+function updTags() {
+  const cp = cam.position;
+  for (const p of PLAYERS.values()) {
+    const g = p.tag; if (!g) continue; const a = p.av.position, d = Math.hypot(a.x - cp.x, a.z - cp.z);
+    const txt = p.name + ' · ' + fmtDist(d);
+    if (txt !== g.txt) { g.txt = txt; const x = g.c.getContext('2d'); x.clearRect(0, 0, 512, 72); x.font = 'bold 34px system-ui,sans-serif'; const w = Math.min(500, x.measureText(txt).width + 34);
+      x.fillStyle = 'rgba(8,10,16,.62)'; x.beginPath(); x.roundRect ? x.roundRect(256 - w / 2, 8, w, 56, 14) : x.rect(256 - w / 2, 8, w, 56); x.fill();
+      x.fillStyle = hexCol(p.color); x.fillRect(256 - w / 2 + 10, 28, 12, 16); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, 256 + 8, 37); g.tex.needsUpdate = true; }
+    const far = cl((d - 2600) / 400, 0, 1), up = 2.15 + far * Math.min(d * .04, 550), k = d > TAG_NEAR ? TAG_NEAR / d : 1;
+    TV.set(a.x, a.y + up, a.z).sub(cp).multiplyScalar(k).add(cp); g.sp.position.copy(TV);
+    const s = .095 + far * .02; g.sp.scale.set(s * 512 / 72 * .5, s * .5, 1);
+    g.beam.visible = far > 0; if (far > 0) { const H = 600, w = Math.max(.8, d * .005); TV.set(a.x, H / 2, a.z).sub(cp).multiplyScalar(k).add(cp); g.beam.position.copy(TV); g.beam.scale.set(w * k, H * k, w * k); g.beam.material.opacity = .75 * far; }
+  }
+}
+
+// ---------- teletransporte até outro jogador (barra lateral do Esc) ----------
+let pendingTp = null;
+function tpTo(pid) { if (pid === ME || !PLAYERS.has(pid)) return; if (me.car) { pendingTp = pid; exitCar(); } else doTp(pid); lockPointer(); }
+function doTp(pid) {
+  const p = PLAYERS.get(pid); if (!p) return; const c = p.car && CARS.get(p.car); let x, z, yaw;
+  if (c) { const F = frame(MODELS[c.model]), lx = -(F.W / 2 + 1.2), lz = F.seatZ, cc = Math.cos(c.h), sn = Math.sin(c.h); x = c.x + lx * cc - lz * sn; z = c.z + lx * sn + lz * cc; yaw = c.h; }
+  else { const [px, pz] = plPos(p), py = p.yaw || 0; x = px - Math.sin(py) * 1.6; z = pz + Math.cos(py) * 1.6; yaw = py; }
+  me.x = cl(x, -MAP_HW, MAP_HW); me.z = z; me.y = 0; me.vy = 0; me.yaw = yaw; me.pitch = 0; fade(); toast(t('tpDone', p.name)); sfx('door', .3);
+}
 // item ativo na mão
 function holdMesh(p, pid) {
   const F = MODELS[p.model] ? frame(MODELS[p.model]) : DEF_F(), m = buildPart(p, F, null), g = new T.Group(); g.add(m);
@@ -37,7 +74,7 @@ function selectSlot(i) { if (LIDDRAG) return; me.sel = i; const pl = plOf(ME); i
 
 // ---------- assentos ----------
 function onMySeat(carId, seat) {
-  me.car = carId; me.seat = seat; me.ly = 0; me.lp = -.05;
+  me.crouch = false; me.car = carId; me.seat = seat; me.ly = 0; me.lp = -.05;
   if (!carId) { const c = lastCar && CARS.get(lastCar); if (c) { const F = frame(MODELS[c.model]), lx = (seat === 'P' || lastSeat === 'P' ? 1 : -1) * (F.W / 2 + .7), lz = F.seatZ, cc = Math.cos(c.h), sn = Math.sin(c.h); me.x = c.x + lx * cc - lz * sn; me.z = c.z + lx * sn + lz * cc; me.yaw = c.h; } me.y = 0; }
   lastCar = carId || lastCar; lastSeat = seat || lastSeat; sfx('door', .5);
 }
@@ -46,11 +83,11 @@ function seatWorld(c, seat) { const F = frame(MODELS[c.model]), e = seat === 'P'
 
 // ---------- a pé ----------
 function walk(dt) {
-  const held = heldBy(ME), sp = (K.ShiftLeft || K.ShiftRight ? 6.8 : 3.9) * (held ? KIND_W[held.kind] || 1 : 1);
+  const held = heldBy(ME), sp = (me.crouch ? 1.8 : K.ShiftLeft || K.ShiftRight ? 9.5 : 3.9) * (held ? KIND_W[held.kind] || 1 : 1);
   const f = (K.KeyW ? 1 : 0) - (K.KeyS ? 1 : 0), r = (K.KeyD ? 1 : 0) - (K.KeyA ? 1 : 0), l = Math.hypot(f, r) || 1;
   const vx = (Math.sin(me.yaw) * f + Math.cos(me.yaw) * r) / l * sp, vz = (-Math.cos(me.yaw) * f + Math.sin(me.yaw) * r) / l * sp;
   me.x += vx * dt; me.z += vz * dt; me.moving = !!(f || r);
-  if (K.Space && me.y <= 0 && !me.car) { me.vy = 5.6; K.Space = 0; } me.vy -= 13 * dt; me.y = Math.max(0, me.y + me.vy * dt); if (me.y === 0) me.vy = Math.max(0, me.vy);
+  if (K.Space && me.y <= 0 && !me.car) { if (me.crouch) me.crouch = false; else me.vy = 5.6; K.Space = 0; } me.vy -= 13 * dt; me.y = Math.max(0, me.y + me.vy * dt); if (me.y === 0) me.vy = Math.max(0, me.vy);
   const R = .32;
   for (const arr of colsNear(me.z)) for (const c of arr) { if (Math.abs(c.x - me.x) > c.hw + 1 || Math.abs(c.z - me.z) > c.hl + 1) continue; const px = cl(me.x, c.x - c.hw, c.x + c.hw), pz = cl(me.z, c.z - c.hl, c.z + c.hl), dx = me.x - px, dz = me.z - pz, d = Math.hypot(dx, dz); if (d < R && d > 1e-5) { me.x = px + dx / d * R; me.z = pz + dz / d * R; } }
   for (const c of CARS.values()) {
@@ -299,7 +336,7 @@ function updCamera(dt) {
     else { const w = seatWorld(c, me.seat); cam.position.set(w.x + sx, w.y + sy, w.z); cam.rotation.set(me.lp, -(c.h + me.ly), 0, 'YXZ'); }
     return;
   }
-  const ey = me.y + 1.62;
+  me.eh += ((me.crouch ? 1.02 : 1.62) - me.eh) * Math.min(1, dt * 12); const ey = me.y + me.eh;
   if (me.tp) { const D = 3.2; cam.position.set(me.x - Math.sin(me.yaw) * D * Math.cos(me.pitch), ey + .3 - Math.sin(me.pitch) * D, me.z + Math.cos(me.yaw) * D * Math.cos(me.pitch)); cam.rotation.set(me.pitch, -me.yaw, 0, 'YXZ'); }
   else { cam.position.set(me.x + sx, ey + sy, me.z); cam.rotation.set(me.pitch, -me.yaw, 0, 'YXZ'); }
 }
@@ -307,10 +344,10 @@ function updCamera(dt) {
 function updAvatars(dt) {
   for (const p of PLAYERS.values()) {
     const mine = p.id === ME;
-    if (mine) { p.x = me.x; p.y = me.y; p.z = me.z; p.yaw = me.yaw; p.car = me.car; p.seat = me.seat; p.mv = me.moving; }
+    if (mine) { p.x = me.x; p.y = me.y; p.z = me.z; p.yaw = me.yaw; p.car = me.car; p.seat = me.seat; p.mv = me.moving; p.cr = me.crouch; }
     else if (p.tx != null) { const k = Math.min(1, dt * 12); p.x += (p.tx - p.x) * k; p.y += (p.ty - p.y) * k; p.z += (p.tz - p.z) * k; p.yaw += Math.atan2(Math.sin(p.tyaw - p.yaw), Math.cos(p.tyaw - p.yaw)) * k; }
     const c = p.car && CARS.get(p.car);
     if (c && c.vis) { const w = seatWorld(c, p.seat), bx = -Math.sin(c.h) * .12, bz = Math.cos(c.h) * .12; p.av.position.set(w.x + bx, w.y - 1.62, w.z + bz); p.av.rotation.set(0, -c.h, 0); animAvatar(p.av, 0, dt, 1); p.av.visible = !mine || me.tp; }
-    else { p.av.position.set(p.x, p.y, p.z); p.av.rotation.set(0, -p.yaw, 0); animAvatar(p.av, p.mv, dt, 0); p.av.visible = !mine || me.tp; }
+    else { p.av.position.set(p.x, p.y, p.z); p.av.rotation.set(0, -p.yaw, 0); animAvatar(p.av, p.mv, dt, 0, p.cr); p.av.visible = !mine || me.tp; }
   }
 }
