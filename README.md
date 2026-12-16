@@ -45,6 +45,8 @@ python3 -m http.server 8000   # abra http://localhost:8000
 
 ## Licenças
 
-- Freedoom: BSD. Dwasm: GPL v2 (`games/doom/`).
+- Código do site: MIT (`LICENSE`).
+- Freedoom: BSD. Dwasm: GPL v2 (`games/doom/`); código-fonte em [github.com/gmh-code/dwasm](https://github.com/gmh-code/dwasm).
 - Fontes: OFL 1.1 (`assets/fonts/` e `games/<jogo>/fonts/`).
-- Trystero: MIT (`games/adventure/lib/` e `games/chronicle/lib/`).
+- Trystero: MIT (`games/adventure/lib/`, `games/chronicle/lib/` e `games/estrada/js/lib/`).
+- three.js: MIT (`games/estrada/js/lib/`).
