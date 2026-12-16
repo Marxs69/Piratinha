@@ -1,4 +1,6 @@
 ignorar/
+# extras só da cópia local (não vão para o site publicado)
+/local
 
 # notas de trabalho (referência de mecânicas, resumos, críticos) e agentes locais: ficam fora do repositório
 *.md

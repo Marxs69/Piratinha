@@ -12,7 +12,7 @@ function tr(str, lang = pref.lang) {
   else for (const [re, row] of PATS) { const x = core.match(re); if (x) { let n = 0; out = (row[i] || row[1]).replace(/\{\}/g, () => x[++n] || ''); break; } }
   return out == null ? str : m[1] + out + m[3];
 }
-const SRC = new WeakMap(), ASRC = new WeakMap(), ATTRS = ['placeholder', 'title', 'aria-label', 'data-label'], SKIP = '.term, script, style';
+const SRC = new WeakMap(), ASRC = new WeakMap(), ATTRS = ['placeholder', 'title', 'aria-label', 'data-label'], SKIP = '.term, [translate="no"], script, style';
 function textNode(n) {
   const cur = n.nodeValue, e = SRC.get(n);
   if (e && e.out === cur) { const o = tr(e.src); if (o !== cur) { n.nodeValue = o; e.out = o; } return; }

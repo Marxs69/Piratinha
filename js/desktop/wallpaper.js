@@ -15,6 +15,7 @@ const COLORS = [
   { n: 'Marrom café',    c: '#33200F' },
 ];
 let IMAGES = [], current = COLORS[0];
+const WALL_EXTRA = [];                                  // wallpapers extras { n, img } de fora da pasta (cópia local)
 let picked = store.get('piratinha-wall', null);          // nome escolhido manualmente (senão, sorteio a cada visita)
 if (typeof picked !== 'string') picked = null;
 const DEFAULT_WALL = '59_1793395323852_59.png';                // wallpaper de quem abre o site pela primeira vez
@@ -64,14 +65,14 @@ async function loadWallpapers() {
     });
     await Promise.all(tests);
   }
-  IMAGES = [...names].filter(n => IMG_RE.test(n)).sort().map(n => ({ n, img: imgUrl(n) }));
+  IMAGES = [...names].filter(n => IMG_RE.test(n)).sort().map(n => ({ n, img: imgUrl(n) })).concat(WALL_EXTRA);
   const keep = picked && [...IMAGES, ...MY, ...COLORS].find(w => w.n === picked);
   current = keep || (IMAGES.length ? IMAGES[Math.floor(Math.random() * IMAGES.length)] : COLORS[0]);
   applyWall();
 }
 function initWall() {
   const c = picked && COLORS.find(w => w.n === picked);
-  if (c) current = c; else if (picked) current = MY.find(w => w.n === picked) || { n: picked, img: imgUrl(picked) };   // evita "piscar" enquanto a lista carrega
+  if (c) current = c; else if (picked) current = MY.find(w => w.n === picked) || WALL_EXTRA.find(w => w.n === picked) || { n: picked, img: imgUrl(picked) };   // evita "piscar" enquanto a lista carrega
   applyWall(); loadWallpapers();
 }
 const MY = store.get('piratinha-mywalls', []);                    // wallpapers próprios: [{ n, img (dataURL), my: 1 }]

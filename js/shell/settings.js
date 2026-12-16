@@ -13,10 +13,11 @@ function applyPrefs(relayout) {
   os.classList.toggle('tbtop', pref.tb === 't'); os.classList.toggle('tbdock', pref.ts === 'd'); if (pref.lang !== curLang) setLang(pref.lang); document.body.classList.toggle('noanim', !pref.an); document.body.classList.toggle('sq', !!pref.sq);
   document.body.classList.toggle('hideicons', !!pref.hi);
   const dk = $('#dock'); dk.dataset.p = pref.dp; dk.dataset.sh = pref.dsh; dk.dataset.z = pref.dz; dk.dataset.ah = pref.da ? '1' : ''; $('#dockzone').dataset.p = pref.dp;
-  wg.hidden = !pref.wg; wg.classList.toggle('min', !!pref.wm); mon.hidden = !pref.wmon; qw.hidden = !pref.wq; updateDock();
+  wg.hidden = !pref.wg; wg.classList.toggle('min', !!pref.wm); mon.hidden = !pref.wmon; qw.hidden = !pref.wq; PREF_HOOKS.forEach(f => f()); updateDock();
   if (relayout === 'soft') layoutAll(); else if (relayout) { Object.keys(saved).forEach(k => delete saved[k]); frozen = false; layoutAll(); }
   store.set('piratinha-pref', pref);
 }
+const SETTINGS_EXTRA = [], PREF_HOOKS = [];         // seções e reações extras (usadas pela cópia local)
 function openSettings(sec) {
   createWindow({ id: 'sys:set', title: 'Configurações', mk: etile('⚙️'), w: 700, h: 480, sys: true, body: v => {
     v.classList.add('st'); v.innerHTML = '<aside class="sd"></aside><section class="sm"></section>';
@@ -41,6 +42,7 @@ function openSettings(sec) {
       }],
       ['icones', 'Ícones', () => { grp('Tamanho dos ícones', Object.entries(SIZES).map(([k, z]) => [k, z.n]), 's', true); chk('Embaralhar ícones a cada acesso', 'shuf'); chk('Esconder ícones', 'hi'); }],
       ['widget', 'Widget', () => { chk('Mostrar widget de música', 'wg'); chk('Mostrar monitor do sistema', 'wmon'); chk('Mostrar frase do dia', 'wq'); }],
+      ...SETTINGS_EXTRA.map(([id, n, f]) => [id, n, () => f(chk, grp)]),
     ];
     const show = k => { side.innerHTML = ''; SECS.forEach(([id, n]) => side.append(mk('button', 'cat' + (id === k ? ' on' : ''), n, () => show(id))));
       side.append(mk('button', 'cat danger rst', 'Restaurar padrões', () => ask('Restaurar os padrões e apagar todos os dados salvos neste navegador (notas, recordes, lixeira e preferências)? Isso não pode ser desfeito.', () => { try { localStorage.clear(); } catch (e) {} location.reload(); }))); main.innerHTML = ''; SECS.find(s => s[0] === k)[2](); };
